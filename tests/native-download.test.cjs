@@ -91,6 +91,9 @@ function setup({
       download: record("download")
     },
     webRequest: { onBeforeSendHeaders: event(), onHeadersReceived: event() },
+    cookies: {
+      getAll: async () => [{ name: "fnos_session", value: "abc123" }]
+    },
     contextMenus: { create() {}, onClicked: event() },
     notifications: { create: record("notify"), clear() {} }
   }
@@ -242,6 +245,26 @@ test("confirmation mode still falls back on failure without a browser notificati
   )
 })
 
+test("downloads triggered outside a navigation fall back to the cookie store", async () => {
+  const h = setup()
+  const url = "https://nas.example.com/multiple-download?token=1"
+  await h.download({ ...item, url })
+  const create = h.messages.find(({ method }) => method === "create")
+  const req = JSON.parse(atob(create.params)).req
+  assert.equal(req.extra.header.Cookie, "fnos_session=abc123")
+  assert.equal(req.extra.header["Accept-Encoding"], "identity")
+})
+test("captured request headers take precedence over the cookie store", async () => {
+  const h = setup()
+  const url = "https://nas.example.com/files/archive.zip"
+  h.chrome.webRequest.onBeforeSendHeaders.emit({
+    url,
+    requestHeaders: [{ name: "Cookie", value: "captured=1" }]
+  })
+  await h.download({ ...item, url })
+  const create = h.messages.find(({ method }) => method === "create")
+  assert.equal(JSON.parse(atob(create.params)).req.extra.header.Cookie, "captured=1")
+})
 test("Unicode URLs survive the native host's base64 JSON decoder", async () => {
   const h = setup()
   await h.download({ ...item, url: "https://example.com/下载.zip" })

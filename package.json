@@ -72,6 +72,7 @@
     "permissions": [
       "downloads",
       "webRequest",
+      "cookies",
       "nativeMessaging",
       "notifications",
       "contextMenus"
@@ -82,6 +83,7 @@
           "downloads",
           "webRequest",
           "webRequestBlocking",
+          "cookies",
           "*://*/*",
           "nativeMessaging",
           "notifications",

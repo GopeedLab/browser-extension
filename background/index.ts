@@ -360,9 +360,15 @@ function downloadHandler(
 // Use a Map to track skip status per-download to avoid race conditions with multiple tabs
 const downloadEventSkipMap = new Map<string, boolean>()
 
+// Only main_frame / sub_frame were observed here, so headers of requests issued
+// by XHR/fetch (or by the download manager itself) were never recorded, and the
+// task ended up without cookies. Observe those request types as well.
 chrome.webRequest.onBeforeSendHeaders.addListener(
   storeRequestHeaders,
-  { urls: ["<all_urls>"], types: ["main_frame", "sub_frame"] },
+  {
+    urls: ["<all_urls>"],
+    types: ["main_frame", "sub_frame", "xmlhttprequest", "other", "object"]
+  },
   isFirefox ? ["requestHeaders"] : ["requestHeaders", "extraHeaders"]
 )
 
@@ -770,14 +776,39 @@ function handleNativeDownload(
   }
 }
 
+// Some sites (e.g. fnOS) start the download from XHR/fetch or from the download
+// manager, which webRequest may not observe. Read the cookie store directly so
+// the request still carries the user's session.
+async function resolveCookieHeader(url: string): Promise<string> {
+  try {
+    const cookies = await chrome.cookies.getAll({ url })
+    return cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ")
+  } catch (e) {
+    console.warn("failed to read cookies", e)
+    return ""
+  }
+}
+
 async function toCreateRequest(info: DownloadInfo): Promise<Request> {
   const capturedHeaders = consumeRequestHeaders(info.url)
+  const header: Record<string, string> = { ...capturedHeaders }
+
+  const hasHeader = (name: string) =>
+    Object.keys(header).some((key) => key.toLowerCase() === name)
+
+  if (!hasHeader("cookie")) {
+    const cookie = await resolveCookieHeader(info.url)
+    if (cookie) {
+      header["Cookie"] = cookie
+    }
+  }
+
   // Force an identity response body to avoid encoded payloads that break multi-part downloading.
   return {
     url: info.url,
     extra: {
       header: {
-        ...capturedHeaders,
+        ...header,
         "Accept-Encoding": "identity"
       }
     }
