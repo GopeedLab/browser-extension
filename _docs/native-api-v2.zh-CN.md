@@ -20,10 +20,10 @@
 
 ## JS SDK 与调用入口
 
-在 `@gopeed/rest` 增加可注入的 transport。SDK 负责端点、参数编码、解开 `Result<T>` 和抛出 `ApiError`。默认 HTTP transport 保留 `new Client({ host, token })` 的用法。本地 Native transport 由浏览器扩展提供，以便 SDK 能独立于浏览器 API 使用。建议的调用外形如下。
+在 `@gopeed/rest` 增加可注入的 transport。SDK 负责端点、参数编码、解开 `Result<T>` 和抛出 `ApiError`。默认 HTTP transport 保留 `new Client({ host, token })` 的用法。扩展封装 `getGopeedClient()` 供业务使用，返回配置好 transport 的 SDK Client。
 
 ```ts
-const client = new Client({ transport: nativeTransport })
+const client = getGopeedClient()
 const tasks = await client.getTasks()
 const identity = await client.installExtension({ url: gitUrl })
 ```
@@ -34,9 +34,22 @@ SDK 同时提供公开的 `request<T>(method, path, options?)`，使新增端点
 
 popup 和 options 通过扩展内部消息把请求交给 background，background 统一持有目标连接、Port 和远程 token。通用 API 入口校验发送方是本扩展受信任的 UI 页面，目标由后台配置决定。内容脚本继续使用下载接管和选服务器等专用消息。传给内容脚本的服务器选项只需标识和显示信息。后台及新 Host 校验规范化后的路径属于 `/api/v1/`，并拒绝绝对 URL。远程连接沿用指定服务器的 HTTP 鉴权。
 
+### 扩展后台的传输适配器
+
+页面始终调用同一个 Client。页面侧 transport 通过扩展内部消息递交 SDK 编码好的请求。后台适配器按选中的目标和当前 Port 的握手结果执行，交回 Gopeed 的完整 `Result<T>`，由发起调用的 SDK 解包一次。无论后台并发发送还是串行排队，`getTasks()` 都返回 `Promise<Task[]>`。协议版本、ID、队列和分片都封装在后台。
+
+| 后台确认的条件 | 适配器执行方式 |
+| --- | --- |
+| 用户选择了远程服务 | 使用该目标的 HTTP transport 和 token。 |
+| 本地 Host 的 `hello` 成功，回显本次握手 ID 且返回双方支持的协议版本 2 | 业务请求带 ID，并发走 `forward`。分片另按 `chunkedResponse` 协商。 |
+| 本地 Port 使用旧协议，且旧式 `forward` 可用 | `forward`、`ping`、下载接管的 `create` 都省略 ID，共用一条串行队列。 |
+| 本地 Host 只有下载命令 | 下载接管继续走旧 `create`。调用 `getTasks()` 或 `installExtension()` 时，适配器返回统一的功能不可用错误，供 UI 提示升级。 |
+
+首次并发调用共享同一次握手，业务请求在模式确定后才发送。兼容回退只影响后续发送方式。已经发出的创建或安装若断线，适配器向调用方报告结果未知，由业务查询实际状态，避免换协议后重复提交。页面只需处理数据、业务错误或能力不足。
+
 ## Native Messaging v2
 
-沿用顶层 `method/meta/params`，新增可选字符串 `id`。扩展为每次请求生成 UUID。Host 保存 ID 并在成功和可识别请求的错误回复上原样带回。Host 到 Flutter 的每次调用已有独立的 IPC 请求与响应，因此 ID 的关联到 Host 即可完成。
+沿用顶层 `method/meta/params`，新增可选字符串 `id`。新扩展给握手探针分配 UUID，只有成功进入 v2 的连接才为业务请求生成 UUID。Host 保存 ID 并在成功和可识别请求的错误回复上原样带回。Host 到 Flutter 的每次调用已有独立的 IPC 请求与响应，因此 ID 的关联到 Host 即可完成。
 
 ```json
 {"id":"r42","method":"forward","params":{"method":"GET","path":"/api/v1/tasks","query":{"status":["running","pause"]}}}
@@ -94,8 +107,9 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 
 ### 探测、升级和回退
 
-- **旧 Host 返回未知方法。** 只有收到明确的 `Unknown method: hello` 才进入旧协议探测。在桌面运行时串行发送只读的 `forward(GET /api/v1/info)`。收到有效的 Gopeed 成功结果后启用串行 API。若 Host 明确返回 `Unknown method: forward`，则进入仅下载模式。
-- **桌面、Host 或端点暂不可用。** Host 未安装、握手超时、桌面未启动和 IPC 连接失败分别报告连接状态，待恢复后在新 Port 上重试探测。单个业务端点缺失或返回业务错误，只影响这次调用。列表查询和探测遵守自动唤起设置。
+- **旧 Host 返回未知方法。** 收到明确的 `Unknown method: hello` 后，在该 Port 上进入无 ID 串行模式。桌面运行时发送只读的 `forward(GET /api/v1/info)`。收到有效的 Gopeed 成功结果后启用串行 API。若 Host 明确返回 `Unknown method: forward`，则进入仅下载模式。
+- **未能确认新协议。** 握手超时、回显 ID 不匹配或协议版本不兼容时，关闭探测 Port，另开一个 Port 直接发送一次无 ID 的旧式 `ping`。旧连接的迟到响应无法干扰新连接。收到有效回复后按旧协议工作，桌面运行时再探测 `forward`。旧式探测也失败就报告连接问题，本次连接尝试到此结束。用户重连时可以重新协商。
+- **桌面、Host 或端点暂不可用。** Host 未安装、桌面未启动和 IPC 连接失败分别报告连接状态。单个业务端点缺失或返回业务错误，只影响这次调用。列表查询和探测遵守自动唤起设置。
 - **桌面与 Host 更新不同步。** 例如桌面已更新而浏览器仍连着旧 Host，当前 Port 继续用已协商模式，重连后再升级。若新版 Host 连到旧桌面，`hello` 只能确认浏览器到 Host 的能力。桌面运行后再用只读的 `/api/v1/info` 验证 `/forward`。若桌面 IPC 明确缺少 `/forward`，提示升级或重启桌面，保留双方可用的下载命令。IPC 与业务 API 的“路由不存在”要分别处理。
 - **同一连接上的回包格式。** 新 Host 以兼容模式启动。首个请求是无 ID 的旧命令时，整个 Port 走串行单帧模式。只有带 ID 的 `hello` 协商成功才允许后续请求并发及分片。扩展或桌面回滚后，新建 Port 按相同流程探测。
 
@@ -131,6 +145,7 @@ Flutter RPC 的 `readJSON` 当前用 `String.fromCharCodes(content)` 构造字�
 | --- | --- |
 | 旧扩展连接新版桌面，桌面已启动和未启动各测一次 | 使用原有唤起设置，静默创建只建一个任务，需要确认时只打开一次创建流程。Host 只回一个无 ID 应答。 |
 | 新扩展连接 v1.8.3、v1.9.0 和 v2.0.0 | v1.8.3 显示仅下载能力。后两者可串行读取任务列表。旧连接超时后注入迟到的回复，下一次请求仍正确结算。 |
+| 业务端并发发起查询，握手返回有效结果、未知方法、错误 ID 或超时分别测一次 | 同一连接只协商一次。仅有效的 v2 握手允许业务请求带 ID。通过旧式探测时断言使用无 ID 串行发送。两种可转发模式下，同一段 `client.getTasks()` 得到相同类型和内容，写操作只发送一次。 |
 | 新扩展连接新版 Host，同时安装扩展、读取列表、发送心跳 | 慢操作与快操作各自按 ID 结算。中文、重复筛选项、空数据和内层业务错误码与同版本远程 HTTP 调用一致。 |
 | 新扩展请求大任务列表，分别测试已协商分片、未协商分片和传输中断 | 已协商时，重组结果等于原始列表。新版 Host 在未协商时给出单帧超限错误。中断会清空已收分片，写操作结果未知时避免重放。 |
 | 升级时保留旧 Port、重启桌面、回退 Host 或连接旧桌面 IPC | 新 Port 重新探测。区分 Host 可连、桌面未启动、IPC 无转发路由、业务端点缺失。任一端先发布都保留可用下载路径。 |
