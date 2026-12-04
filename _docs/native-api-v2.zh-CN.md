@@ -54,7 +54,7 @@ Host 首版可继续串行执行来验证协议。若要让耗时安装期间的
 
 ## 能力协商与兼容
 
-新建 Port 时独占发送一次带 ID 的 `hello`。新 Host 直接应答并公布 `protocolVersion: 2` 和支持的能力，例如 `forward`、`chunkedResponse`。握手只查询 Host 能力，桌面应用的运行状态通过 `ping` 单独判断。协商期间业务调用排队。
+新建 Port 时独占发送一次带 ID 的 `hello`。扩展在 `params.capabilities` 中列出能接收的可选特性，新 Host 在应答中返回 `protocolVersion: 2`、是否支持 `forward` 及双方同意启用的特性。只有双方都声明支持 `chunkedResponse` 时，Host 才发送分片。握手只查询 Host 能力，桌面应用的运行状态通过 `ping` 单独判断。协商期间业务调用排队。
 
 | 组合 | 行为 |
 | --- | --- |
@@ -68,7 +68,21 @@ Host 首版可继续串行执行来验证协议。若要让耗时安装期间的
 
 ## 大响应和编码
 
-Chrome 的 Native Messaging 对 Host 发往扩展的每条消息设有 1 MiB 上限。完整任务列表可能携带大量 BT 文件信息，验收“全部 JSON API”需要覆盖这种响应。v2 建议按实际序列化后的 UTF-8 字节数选择单帧或分块。分块按同一个 `id` 携带 `seq/total` 和 base64 字节片段，为封装开销留出余量。扩展按请求重组后解码完整结果，遇到缺块、超时或超过约定内存上限则结束该请求并释放缓存。旧 Host 无法协商分块，该限制应在兼容模式体现。可见页面的进度刷新优先使用轻量状态接口。
+Chrome 的 Native Messaging 对 Host 发往扩展的每条消息设有 1 MiB 上限。已解析任务的文件列表随 `GET /api/v1/tasks` 一起返回，位于 `task.meta.res.files`。一个多文件 BT 任务就可能使这次响应超限。可见页面刷新单个任务的进度时优先使用状态接口。[任务列表接口](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/pkg/api/service.go#L293-L295) · [文件列表定义](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/pkg/base/model.go#L95-L105)
+
+建议让 Host 执行一次 API 调用，将完整应答（含 `id/code/data` 或 `id/code/message`）序列化成 UTF-8 JSON。能放进一条 Native 消息就原样发送。超限时使用同一个请求 ID 连续发送分片，每片的 `seq` 从 0 起算，`total` 是该响应的总片数，`data` 是这段原始字节各自的 base64 编码。分片规则适用于所有转发的 JSON 响应。
+
+例如 `getTasks()` 的请求 ID 是 `r42`，完整应答为 1.2 MiB。按每片最多 512 KiB 原始字节划分，依次发送以下三帧。表中省略了 `data` 内容。
+
+| id | type | seq | total |
+| --- | --- | ---: | ---: |
+| r42 | chunk | 0 | 3 |
+| r42 | chunk | 1 | 3 |
+| r42 | chunk | 2 | 3 |
+
+512 KiB 原始字节经 base64 编码约为 683 KiB，Host 写出前仍按最终 JSON 的 UTF-8 字节数校验单帧大小。多个请求的分片可以交错。background 按 Port 和 `id` 暂存分片，收齐 `0..total-1` 后按序拼接解码后的字节，再进行一次 UTF-8 解码和 JSON 解析，沿用单帧的成功或错误处理。这样即使切分位置落在中文文件名的一个字符中间，也可完整还原。业务侧的 `await client.getTasks()` 只结算一次。
+
+接收端校验序号范围、总片数一致性及单请求和整条连接的缓存上限。重复片只计一次。超时、断线或数据无效时，清理缓存并拒绝受影响的调用，所有迟到分片随该请求失效。未协商分片时，新 Host 在结果超限时用一条小的错误应答告知扩展。已发布的旧 Host 仍受浏览器单帧限制。
 
 Flutter RPC 的 `readJSON` 当前用 `String.fromCharCodes(content)` 构造字符串，直接传入的 UTF-8 中文请求体可能失真。新客户端应按 UTF-8 解码。旧客户端的兼容验证需包含中文文件名、路径及扩展设置。重复查询参数、空响应数据和 Unicode 都应在直连与转发模式下比对。
 
