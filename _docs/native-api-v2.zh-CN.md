@@ -50,21 +50,56 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 
 每个 Port 使用一个监听器和一张 `Map<id, pending>`。先登记再发送，收到终态响应即移除并结算。超时清理单项，断线或后台重启时结束该连接上所有在途调用，下次使用新 Port 重新协商。忽略旧 Port、重复或迟到的回包。列表刷新可以重新读取。创建、删除、安装等操作发出后若失联，向 UI 报告“结果未知”，先查询实际状态，避免重复执行。请求 ID 只关联回复，幂等需要服务端另行支持。
 
-Host 首版可继续串行执行来验证协议。若要让耗时安装期间的心跳和列表查询及时返回，就需对带 ID 的请求实施有上限的并发，stdout 通过一个 writer 写入完整的“长度 + JSON”帧。无 ID 请求保持串行，维持旧扩展的回包顺序。
+## Gopeed 桌面端改动
+
+一次本地调用经过浏览器扩展、`cmd/host`、桌面 Flutter 的 `POST /forward`、Go 核心的 API 路由。浏览器为每个 Port 启动一个 Host 进程。请求 ID、能力协商和分片由这个 Host 处理，桌面 IPC 继续用一次 HTTP 请求对应一次响应。Windows 走现有命名管道，macOS 和 Linux 走现有 Unix socket。
+
+| Gopeed 中的位置 | 要实现的行为 |
+| --- | --- |
+| `cmd/host/main.go` 的 `Message/Response`、`apiMap` 和收发循环 | 为请求和响应加可选 `id`，实现 `hello`，把协商结果保存在当前连接。启动时先等扩展发消息。没有握手的旧扩展可以直接发 `ping/create`，按原顺序收到一个无 ID、无分片的应答。 |
+| Host 请求调度和 stdout 写入 | 握手后允许多个带 ID 请求在途，并限制并发数。每个 handler 在自己的调用上下文保存 ID，成功、未知方法及 IPC 失败都回显它。通过同一个 writer 完整写完每帧的四字节长度和 JSON，再写下一帧。stdout 断开时释放队列和在途 IPC 资源。 |
+| Host 的 `forward` 与响应编码 | 校验相对 API 路径，向现有 `/forward` 发一次请求。区分桌面 IPC 路由缺失、连接失败与核心返回的 `Result`，保留后者的 `code/msg/data`。在写给浏览器前按 UTF-8 字节数选择普通帧、已协商的分片，或一条可读的超限错误。 |
+| Flutter 的 `HostRpcService`、`RpcContext` 与 `AppPlatformController` | `/forward` 校验 method 和路径后复用 `api.forward`。请求体按 UTF-8 解码，保留重复查询参数和 JSON 数据。对 `/create` 继续解析历史 base64 参数与 `X-Gopeed-Host-Meta`，沿用静默创建、确认窗口和唤起行为。Host 读取并关闭 IPC 响应，报告 IPC 失败。 |
+| Go 核心的 `pkg/rest/invoke.go` 和 `pkg/api/service.go` | 复用桌面当前的进程内分发及现有业务路由。扩展通过 Host 的信任边界访问本机，用户无需开启 TCP API。每个新增业务端点在核心注册一次，桌面转发使用相同的路由与业务错误码。 |
+| 桌面构建与安装 | 通过现有桌面构建流程把新版 `host` 或 `host.exe` 打包进 Flutter assets，应用启动时安装并注册为 `com.gopeed.gopeed`。升级替换时先准备好完整可执行文件。若系统因浏览器占用而拒绝替换，保留可工作的版本，下次可替换时重试。新 Port 重新握手决定实际可用能力。 |
+
+实现入口可对照 [Host 收发与转发](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/cmd/host/main.go)、[Flutter Host RPC](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/ui/flutter/lib/app/rpc/host_rpc_service.dart)、[IPC 编解码](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/ui/flutter/lib/app/rpc/server.dart)、[桌面构建](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/.github/workflows/build.yml) 和 [Host 安装与注册](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/ui/flutter/lib/util/browser_extension_host/entry/browser_extension_host_native.dart)。
 
 ## 能力协商与兼容
 
 新建 Port 时独占发送一次带 ID 的 `hello`。扩展在 `params.capabilities` 中列出能接收的可选特性，新 Host 在应答中返回 `protocolVersion: 2`、是否支持 `forward` 及双方同意启用的特性。只有双方都声明支持 `chunkedResponse` 时，Host 才发送分片。握手只查询 Host 能力，桌面应用的运行状态通过 `ping` 单独判断。协商期间业务调用排队。
 
-| 组合 | 行为 |
-| --- | --- |
-| 新扩展 + v2 Host | 握手回显 ID 后允许多个请求在途，按公布的能力使用 API。 |
-| 新扩展 + 有 `forward` 的旧 Host，始于 Gopeed v1.9.0 | 收到明确的未知 `hello` 后，在桌面运行时串行探测 `forward(GET /api/v1/info)`。成功后可访问该版本已有的 API。同一 Port 上的心跳、创建和转发共用一条串行队列。 |
-| 新扩展 + 只有旧下载命令的 Host | 明确返回未知 `forward` 时，保留该版本已有的下载接管能力。任务管理入口提供升级桌面端或选择已配置远程服务的指引。现有扩展文档的支持起点是 Gopeed v1.6.8。 |
-| 旧扩展 + 新 Host | 继续识别无 ID 的 `ping/create` 等旧消息，返回旧格式。桌面确认框、静默创建、自动唤起沿用现有调用语义。 |
-| 新扩展 + 远程 Gopeed | 直接使用 HTTP transport，按对应服务端版本处理可用端点。 |
+以下是协商成功的一组报文，`forward` 表示 Host 有转发 handler，具体业务端点由正在运行的桌面核心提供。
 
-旧协议若有请求超时，沿用现有超时断连逻辑，在新 Port 上重新协商，确保下一项收不到迟到的无 ID 回复。现有扩展超时为 30 秒，Host 的转发超时为 60 秒。接入解析和安装等慢请求时，需要让两端的超时配合。握手超时、Host 缺失、桌面未运行或 IPC 暂时不可用应呈现对应的连接状态。只有明确的未知方法才判定缺少相应能力。查询和后台轮询应遵守自动唤起设置，后台刷新期间避免反复启动桌面。下载接管中的“在桌面确认”继续调用 `create`，需要获取任务 ID 的显式 API 调用使用 `client.createTask()`。
+```json
+{"id":"h1","method":"hello","params":{"protocolVersion":2,"capabilities":["chunkedResponse"]}}
+```
+
+```json
+{"id":"h1","code":0,"data":{"protocolVersion":2,"forward":true,"capabilities":["chunkedResponse"]}}
+```
+
+### 新旧扩展与桌面版本矩阵
+
+旧扩展以已发布的 v1.1.5 为验收样本，新扩展指实现本文协商逻辑的版本。#119 的串行队列已经合入扩展主分支，已发布的 v1.1.5 仍使用原监听器。旧扩展连新版 Host 时，例如发送 `{"method":"ping"}`，桌面已运行就只收到 `{"code":0,"data":true}`。桌面产品 v2.0.0 的 Host 也属于无请求 ID 的一代。首个搭载新协议的桌面发行版本号待定。运行时按实际回包选择能力。
+
+| Gopeed 桌面与随附 Host | 旧浏览器扩展 | 新浏览器扩展 |
+| --- | --- | --- |
+| v1.6.8–v1.8.1，`ping/create` 通过进程探测和 URL scheme 接管下载 | 使用历史下载接管和桌面打开流程。 | 使用同一下载流程。本地任务列表、进度和扩展安装入口提示升级桌面端或选择已配置的远程服务。 |
+| v1.8.2–v1.8.3，`ping/create` 已走桌面 IPC | 下载接管沿用这个版本的静默或确认设置。 | 继续使用 `create` 和 `meta.silent`。探测到未知 `forward` 后进入仅下载模式。 |
+| 从 v1.9.0 引入无 ID 的 `forward`，包括已发布的 v2.0.0 | 继续使用无 ID 的下载命令。 | 桌面运行时，用 `forward(GET /api/v1/info)` 确认链路。心跳、创建及 API 调用共用一条串行队列，可调用该桌面版本已实现的端点。响应受单帧大小限制。 |
+| 首个随附 v2 协议 Host 的桌面版本及后续兼容版本 | Host 识别无握手的旧消息，按原顺序回单帧。旧扩展照常接管下载和调用桌面确认流程。 | 握手回显 ID 后并发调用，按 ID 收取成功或失败结果。双方启用 `chunkedResponse` 时可收大响应。 |
+
+源码基线见 [扩展 v1.1.5](https://github.com/GopeedLab/browser-extension/blob/v1.1.5/background/index.ts)、[Gopeed v1.6.8](https://github.com/GopeedLab/gopeed/blob/v1.6.8/cmd/host/main.go)、[v1.8.2](https://github.com/GopeedLab/gopeed/blob/v1.8.2/cmd/host/main.go)、[v1.9.0](https://github.com/GopeedLab/gopeed/blob/v1.9.0/cmd/host/main.go) 和 [v2.0.0](https://github.com/GopeedLab/gopeed/blob/v2.0.0/cmd/host/main.go)。远程模式独立走配置的 HTTP 服务，旧扩展使用已有远程功能，新扩展按服务端实际端点提供 SDK 调用。
+
+### 探测、升级和回退
+
+- **旧 Host 返回未知方法。** 只有收到明确的 `Unknown method: hello` 才进入旧协议探测。在桌面运行时串行发送只读的 `forward(GET /api/v1/info)`。收到有效的 Gopeed 成功结果后启用串行 API。若 Host 明确返回 `Unknown method: forward`，则进入仅下载模式。
+- **桌面、Host 或端点暂不可用。** Host 未安装、握手超时、桌面未启动和 IPC 连接失败分别报告连接状态，待恢复后在新 Port 上重试探测。单个业务端点缺失或返回业务错误，只影响这次调用。列表查询和探测遵守自动唤起设置。
+- **桌面与 Host 更新不同步。** 例如桌面已更新而浏览器仍连着旧 Host，当前 Port 继续用已协商模式，重连后再升级。若新版 Host 连到旧桌面，`hello` 只能确认浏览器到 Host 的能力。桌面运行后再用只读的 `/api/v1/info` 验证 `/forward`。若桌面 IPC 明确缺少 `/forward`，提示升级或重启桌面，保留双方可用的下载命令。IPC 与业务 API 的“路由不存在”要分别处理。
+- **同一连接上的回包格式。** 新 Host 以兼容模式启动。首个请求是无 ID 的旧命令时，整个 Port 走串行单帧模式。只有带 ID 的 `hello` 协商成功才允许后续请求并发及分片。扩展或桌面回滚后，新建 Port 按相同流程探测。
+
+旧协议若有请求超时，沿用 #119 的超时断连逻辑，在新 Port 上重新协商，确保下一项收不到迟到的无 ID 回复。扩展主分支的超时为 30 秒，现有 Host 的转发超时为 60 秒。接入解析和安装等慢请求时，需要让两端的超时配合。下载接管中的“在桌面确认”继续调用 `create`，需要获取任务 ID 的显式 API 调用使用 `client.createTask()`。
 
 ## 大响应和编码
 
@@ -90,7 +125,15 @@ Flutter RPC 的 `readJSON` 当前用 `String.fromCharCodes(content)` 构造字�
 
 1. **SDK 与扩展先跑通现有链路。** 给 SDK 提供 transport，扩展复用现有的后台串行队列连接已有 `forward`。用 `getTasks`、读取进度、`installExtension`、业务失败四条用例验证本地和远程。此阶段可先打通 Gopeed v1.9.0 起的既有客户端。
 2. **Gopeed 发布兼容的 v2 Host。** 加握手、请求 ID、受限并发、完整帧写入、大响应分块和 UTF-8 修正。扩展根据能力自动启用，三个仓库无需在同一天发布。
-3. **浏览器与桌面版本交叉验收。** 覆盖 Chrome/Edge 和 Firefox、Windows 命名管道及 macOS/Linux Unix socket。重点覆盖响应乱序、心跳和安装同时进行、无 ID 超时后的迟到包、写操作后断线、超过 1 MiB 的任务列表，以及旧版下载确认和唤起。按 Go 核心路由表核对 SDK 方法与原始调用的覆盖范围。
+3. **按版本矩阵交叉验收。** 两代扩展分别连接表中四代桌面。先升级扩展、先升级桌面及从新版 Host 回滚都应落入对应模式。覆盖 Chrome/Edge 和 Firefox、Windows 命名管道及 macOS/Linux Unix socket。具体用例见下表。
+
+| 验收场景 | 预期结果 |
+| --- | --- |
+| 旧扩展连接新版桌面，桌面已启动和未启动各测一次 | 使用原有唤起设置，静默创建只建一个任务，需要确认时只打开一次创建流程。Host 只回一个无 ID 应答。 |
+| 新扩展连接 v1.8.3、v1.9.0 和 v2.0.0 | v1.8.3 显示仅下载能力。后两者可串行读取任务列表。旧连接超时后注入迟到的回复，下一次请求仍正确结算。 |
+| 新扩展连接新版 Host，同时安装扩展、读取列表、发送心跳 | 慢操作与快操作各自按 ID 结算。中文、重复筛选项、空数据和内层业务错误码与同版本远程 HTTP 调用一致。 |
+| 新扩展请求大任务列表，分别测试已协商分片、未协商分片和传输中断 | 已协商时，重组结果等于原始列表。新版 Host 在未协商时给出单帧超限错误。中断会清空已收分片，写操作结果未知时避免重放。 |
+| 升级时保留旧 Port、重启桌面、回退 Host 或连接旧桌面 IPC | 新 Port 重新探测。区分 Host 可连、桌面未启动、IPC 无转发路由、业务端点缺失。任一端先发布都保留可用下载路径。 |
 
 SDK 传输改造和小响应透传的工作量较低。主要联调成本在 Host 混合版本、无 ID 超时恢复、大消息以及后台重启。扩展管理和任务列表界面可独立排期。
 
