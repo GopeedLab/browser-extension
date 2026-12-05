@@ -121,7 +121,7 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
     if ((await session.ready) !== "v2")
       throw new Error("Gopeed connection changed")
     if (!(await isRunning(session))) {
-      if (!(wake === "explicit" || (wake === "user" && config.autoWakeup)))
+      if (!(wake === "always" || (wake === "if-enabled" && config.autoWakeup)))
         throw new ConnectionError("not_running", "Gopeed is not running")
       await session.wake()
     }

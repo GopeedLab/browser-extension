@@ -6,14 +6,14 @@ export interface GopeedConnection {
   running: boolean
 }
 
-export type WakePolicy = "passive" | "user" | "explicit"
+type WakePolicy = "if-enabled" | "always"
 export type BridgeCommand =
   | { action: "connection" }
   | {
       action: "request"
       target: string
       request: RestRequest
-      wake: WakePolicy
+      wake?: WakePolicy
     }
 export type FailureKind =
   | "transport"
@@ -68,10 +68,10 @@ export function getGopeedConnection(): Promise<GopeedConnection> {
   return call({ action: "connection" })
 }
 
-export function getGopeedClient(
-  connection?: GopeedConnection,
-  wake: WakePolicy = "passive"
-): Client {
+export function getGopeedClient({
+  connection,
+  wake
+}: { connection?: GopeedConnection; wake?: WakePolicy } = {}): Client {
   let target = connection && Promise.resolve(connection)
   return new Client({
     transport: async (request) => {

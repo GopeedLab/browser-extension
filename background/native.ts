@@ -39,7 +39,6 @@ export class NativeSession {
   private closed = false
   private buffered = 0
   private helloId?: string
-  private chunks = false
   private waking?: Promise<void>
   readonly ready: Promise<Mode>
 
@@ -63,7 +62,7 @@ export class NativeSession {
       this.helloId,
       {
         method: "hello",
-        params: { protocolVersion: 2, capabilities: ["chunkedResponse"] }
+        params: { protocolVersion: 2 }
       },
       3000
     )
@@ -73,19 +72,13 @@ export class NativeSession {
       reply.message === "Unknown method: hello"
     )
       return "legacy"
-    const data = reply.data as {
-      protocolVersion?: number
-      forward?: boolean
-      capabilities?: string[]
-    }
+    const data = reply.data as { protocolVersion?: number }
     if (
       reply._id !== this.helloId ||
       reply.code !== 0 ||
-      data?.protocolVersion !== 2 ||
-      data.forward !== true
+      data?.protocolVersion !== 2
     )
       throw new NativeFailure("Incompatible native handshake")
-    this.chunks = data.capabilities?.includes("chunkedResponse") === true
     return "v2"
   }
 
@@ -163,7 +156,8 @@ export class NativeSession {
         throw new Error("Incomplete native response")
       if (frame?.type === "chunk") {
         if (
-          !this.chunks ||
+          !id ||
+          id === this.helloId ||
           !Number.isInteger(frame.total) ||
           frame.total < 1 ||
           frame.total > MAX_BYTES / CHUNK_BYTES ||

@@ -8,11 +8,7 @@ const ts = require("typescript")
 
 const compiled = new Map()
 const tick = () => new Promise(setImmediate)
-const v2 = {
-  protocolVersion: 2,
-  forward: true,
-  capabilities: ["chunkedResponse"]
-}
+const v2 = { protocolVersion: 2 }
 
 function event() {
   const members = new Set()
@@ -105,6 +101,8 @@ async function negotiate(h) {
   const first = h.native.nativeConnection()
   assert.equal(h.native.nativeConnection(), first)
   const port = h.ports[0]
+  assert.deepEqual(Object.keys(port.messages[0].params), ["protocolVersion"])
+  assert.equal(port.messages[0].params.protocolVersion, 2)
   reply(port, port.messages[0], v2)
   return { session: await first, port }
 }
@@ -228,7 +226,7 @@ test("only trusted pages can forward, and a legacy desktop never receives a muta
     action: "request",
     target: value.target,
     request: { method: "POST", path: "/api/v1/extensions" },
-    wake: "user"
+    wake: "if-enabled"
   })
   await tick()
   reply(port, port.messages.at(-1), true)
@@ -253,18 +251,30 @@ test("passive reads do not wake, concurrent user operations share one wake, and 
       request: { method, path: "/api/v1/extensions" },
       wake
     })
-  const passive = request("GET", "passive")
+  const passive = request("GET")
   await tick()
   reply(port, port.messages.at(-1), false)
   assert.equal((await passive).kind, "not_running")
-  const read = request("GET", "user")
-  const write = request("POST", "user")
+  h.settings.autoWakeup = false
+  const denied = request("POST", "if-enabled")
   await tick()
-  for (const ping of port.messages.slice(-2)) reply(port, ping, false)
+  reply(port, port.messages.at(-1), false)
+  assert.equal((await denied).kind, "not_running")
+  assert.equal(port.messages.filter((m) => m.method === "wakeup").length, 0)
+  const read = request("GET", "always")
+  await tick()
+  reply(port, port.messages.at(-1), false)
+  await tick()
+  assert.equal(port.messages.at(-1).method, "wakeup")
+  const waking = port.messages.at(-1)
+  h.settings.autoWakeup = true
+  const write = request("POST", "if-enabled")
+  await tick()
+  reply(port, port.messages.at(-1), false)
   await tick()
   assert.equal(port.messages.filter((m) => m.method === "wakeup").length, 1)
   assert.equal(port.messages.filter((m) => m.method === "forward").length, 0)
-  reply(port, port.messages.at(-1))
+  reply(port, waking)
   await tick()
   reply(port, port.messages.at(-1), { code: 0, data: { version: "test" } })
   await tick()
