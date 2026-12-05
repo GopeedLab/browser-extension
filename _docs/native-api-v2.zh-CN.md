@@ -36,15 +36,27 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 
 ### 扩展后台的传输适配器
 
-页面始终调用同一个 Client。后台适配器按选中的目标和当前 Port 的握手结果判断本次调用是否可用。支持 API 时，SDK 将完整的 `Result<T>` 解包一次。遇到本地旧协议，适配器直接向调用方返回统一的功能不可用错误，UI 可提示升级。协议版本、ID、队列和分片都封装在后台。
+后台按目标和当前 Port 发布连接能力。页面在本地握手期间显示连接状态，只有确认支持 v2 转发后才挂载任务列表、进度轮询和扩展管理操作。仅下载模式显示已有下载功能及升级提示。可使用 API 的本地和远程页面均调用同一个 Client，由 SDK 将 `Result<T>` 解包一次。协议版本、ID、队列和分片都封装在后台。
 
 | 后台确认的条件 | 适配器执行方式 |
 | --- | --- |
 | 用户选择了远程服务 | 使用该目标的 HTTP transport 和 token。 |
 | 本地 Host 的 `hello` 成功，回显本次握手 ID，协议版本为 2 且声明支持 `forward` | SDK 请求带 ID，并发走 `forward`。分片另按 `chunkedResponse` 协商。 |
-| 本地 Port 使用旧协议，包括已有无 ID `forward` 的 Host | 只串行使用原有的 `ping/create`。任务列表、进度、扩展安装及通用 `request<T>()` 都在适配器处返回功能不可用，发给 Host 的 `forward` 数量为零。 |
+| 本地 Port 使用旧协议，包括已有无 ID `forward` 的 Host | 只串行使用原有的 `ping/create`。页面处于仅下载模式，管理操作和轮询均未启动，发给 Host 的 `forward` 数量为零。 |
 
-首次并发调用共享同一次握手。协商完成后，适配器只发送当前模式支持的请求。已经发出的创建或安装若断线，适配器向调用方报告结果未知，避免换协议后重复提交。页面只需处理数据、业务错误或能力不足。
+同一 Port 共享一次握手。断线或切换目标时，后台撤销该连接的 API 能力，页面停止轮询。发送前后台仍核对当前连接，避免先前页面发起的操作被转发到新目标。已经发出的创建或安装若断线，适配器向调用方报告结果未知，避免换协议后重复提交。
+
+### 下载接管的专用 create 命令
+
+浏览器拦截下载和右键下载在两代本地协议下都使用 Host 的 `create`。旧连接发无 ID 消息，v2 连接可用 ID 匹配同一命令的应答。业务代码主动调用 `client.createTask()` 时，走所选目标的 REST API，返回任务 ID。下载接管的应答只确认这次请求已交给桌面处理，用户此时可能仍在确认窗中。
+
+| 用户场景 | 沿用的处理 |
+| --- | --- |
+| 客户端未运行 | 关闭自动唤起时交给浏览器下载。开启时由 Host 的 `create` 通过 `gopeed:` 唤起桌面并等待 IPC 就绪。当前桌面实现会在后台启动主进程，避免主窗口先闪现。 |
+| 确认下载或静默创建 | 扩展传入 `meta.silent = !confirmBeforeDownload`，带上原请求头和支持 Unicode 的 base64 JSON。Flutter 按设置打开创建窗口或直接创建，继续处理浏览器捕获标记和正在等待新下载链接的任务。扩展沿用现有通知开关。 |
+| 浏览器等待接管结果 | 收到接管成功应答后才取消浏览器下载。接管失败或超过浏览器等待期限时，按原入口继续、恢复或启动浏览器下载。已成功接管后，任务后续失败或用户取消确认都不会触发第二次浏览器下载。 |
+
+握手和后台版本查询都应避免唤醒桌面。运行检测与用户触发下载各走原有入口。[扩展接管实现](https://github.com/GopeedLab/browser-extension/blob/0a9698a49a4888e95f7123d47f7a302b49e4da9a/background/index.ts#L719-L769) · [Gopeed Host 唤起与创建](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/cmd/host/main.go#L96-L115) · [桌面创建处理](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/ui/flutter/lib/app/application/app_platform_controller.dart#L205-L229)
 
 ## Native Messaging v2
 
@@ -67,7 +79,6 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 | 场景 | 建议给调用方的结果 | 页面如何处理 |
 | --- | --- | --- |
 | Gopeed 明确返回错误，例如任务不存在 | `kind: "api"`，沿用 `ApiError` 的原始 `code/msg`，此例为 2001 | 展示具体原因或刷新列表 |
-| 旧 Host 只支持下载接管，页面调用任务列表 | `kind: "unsupported"`，请求在适配器处结束 | 提示升级 Gopeed |
 | 连接失败导致请求未发出，或读取列表时超时、断线 | `kind: "transport"`，附上连接或超时原因 | 恢复连接后可再次查询 |
 | 创建任务或安装扩展已经发出，在拿到明确结果前超时、断线或丢失完整应答 | `kind: "outcome_unknown"`，保留底层原因 | 提示“结果待确认”。恢复连接后查询任务或已安装扩展，避免重复提交 |
 
@@ -92,7 +103,7 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 
 ## 能力协商与兼容
 
-新建 Port 时独占发送一次带 ID 的 `hello`。扩展在 `params.capabilities` 中列出能接收的可选特性，新 Host 在应答中返回 `protocolVersion: 2`、是否支持 `forward` 及双方同意启用的特性。只有双方都声明支持 `chunkedResponse` 时，Host 才发送分片。握手只查询 Host 能力，桌面应用的运行状态通过 `ping` 单独判断。协商期间业务调用排队。
+新建 Port 时独占发送一次带 ID 的 `hello`。扩展在 `params.capabilities` 中列出能接收的可选特性，新 Host 在应答中返回 `protocolVersion: 2`、是否支持 `forward` 及双方同意启用的特性。只有双方都声明支持 `chunkedResponse` 时，Host 才发送分片。握手只查询 Host 能力，桌面应用的运行状态通过 `ping` 单独判断。管理页面等待握手结果再启用 API 操作。
 
 以下是协商成功的一组报文，`forward` 表示 Host 有转发 handler，具体业务端点由正在运行的桌面核心提供。
 
@@ -112,7 +123,7 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 | --- | --- | --- |
 | v1.6.8–v1.8.1，`ping/create` 通过进程探测和 URL scheme 接管下载 | 使用历史下载接管和桌面打开流程。 | 使用同一下载流程。本地任务列表、进度和扩展安装入口提示升级桌面端或选择已配置的远程服务。 |
 | v1.8.2–v1.8.3，`ping/create` 已走桌面 IPC | 下载接管沿用这个版本的静默或确认设置。 | 回退到仅下载模式，继续使用 `ping/create` 和 `meta.silent`。 |
-| 从 v1.9.0 引入无 ID 的 `forward`，包括已发布的 v2.0.0 | 继续使用无 ID 的下载命令。 | 同样回退到仅下载模式。新扩展只使用 `ping/create`，获取任务列表等 SDK 调用直接提示需升级。 |
+| 从 v1.9.0 引入无 ID 的 `forward`，包括已发布的 v2.0.0 | 继续使用无 ID 的下载命令。 | 同样回退到仅下载模式。新扩展只使用 `ping/create`，管理入口显示升级提示。 |
 | 首个随附 v2 协议 Host 的桌面版本及后续兼容版本 | Host 识别无握手的旧消息，按原顺序回单帧。旧扩展照常接管下载和调用桌面确认流程。 | 握手回显 ID 后并发调用，按 ID 收取成功或失败结果。双方启用 `chunkedResponse` 时可收大响应。 |
 
 源码基线见 [扩展 v1.1.5](https://github.com/GopeedLab/browser-extension/blob/v1.1.5/background/index.ts)、[Gopeed v1.6.8](https://github.com/GopeedLab/gopeed/blob/v1.6.8/cmd/host/main.go)、[v1.8.2](https://github.com/GopeedLab/gopeed/blob/v1.8.2/cmd/host/main.go)、[v1.9.0](https://github.com/GopeedLab/gopeed/blob/v1.9.0/cmd/host/main.go) 和 [v2.0.0](https://github.com/GopeedLab/gopeed/blob/v2.0.0/cmd/host/main.go)。远程模式独立走配置的 HTTP 服务，旧扩展使用已有远程功能，新扩展按服务端实际端点提供 SDK 调用。
@@ -149,7 +160,7 @@ Flutter RPC 的 `readJSON` 当前用 `String.fromCharCodes(content)` 构造字�
 
 ## 建议交付顺序
 
-1. **SDK 与扩展先接入适配器。** 给 SDK 提供 transport，用已配置的远程服务验证任务列表、进度、扩展安装和业务错误。使用旧 Host 验证 `ping/create` 下载接管，以及适配器在本地拦截新增 SDK 调用。
+1. **SDK 与扩展先接入适配器。** 给 SDK 提供 transport，用已配置的远程服务验证任务列表、进度、扩展安装和业务错误。使用旧 Host 验证下载接管、仅下载界面及零 API 调用。
 2. **Gopeed 发布兼容的 v2 Host。** 加握手、请求 ID、受限并发、完整帧写入、大响应分块和 UTF-8 修正。扩展根据能力自动启用，三个仓库无需在同一天发布。
 3. **按版本矩阵交叉验收。** 两代扩展分别连接表中四代桌面。先升级扩展、先升级桌面及从新版 Host 回滚都应落入对应模式。覆盖 Chrome/Edge 和 Firefox、Windows 命名管道及 macOS/Linux Unix socket。具体用例见下表。
 
@@ -157,8 +168,9 @@ Flutter RPC 的 `readJSON` 当前用 `String.fromCharCodes(content)` 构造字�
 | --- | --- |
 | 对照目标版本的核心 API 路由表，以 HTTP 和本地 v2 调用每一项 | 每个方法和路径都可通过具名方法或通用入口访问，查询参数、请求体、业务数据与错误码一致。 |
 | 旧扩展连接新版桌面，桌面已启动和未启动各测一次 | 使用原有唤起设置，静默创建只建一个任务，需要确认时只打开一次创建流程。Host 只回一个无 ID 应答。 |
-| 新扩展连接 v1.8.3、v1.9.0 和 v2.0.0 | 三者均只开放原有下载接管。即使 Host 实现了 `forward`，调用 `getTasks()`、`installExtension()` 或通用 `request<T>()` 也只得到功能不可用错误。检查 Port 记录，含能力探测在内的 `forward` 消息数为零。 |
-| 业务端并发发起查询，握手返回有效结果、未知方法、错误 ID 或超时分别测一次 | 同一连接只协商一次。v2 握手成功且支持转发时，按 ID 完成排队的 API 调用。进入旧模式时，所有等待的 SDK 调用都收到功能不可用错误，随后的 `ping/create` 可继续工作。 |
+| 新扩展连接 v1.8.3、v1.9.0 和 v2.0.0 | 三者均只开放原有下载接管。打开 popup 或设置页后，检查管理查询、进度轮询和 `forward` 消息数均为零。 |
+| 握手返回有效结果、未知方法、错误 ID 或超时分别测一次 | 同一连接只协商一次。v2 握手成功且支持转发时才启用管理入口。进入旧模式后只走 `ping/create`。切换目标期间上一个页面的请求也无法转发到旧 Host。 |
+| 两代 Host 分别测试本地拦截和右键下载，组合客户端已运行或已退出、自动唤起开关和确认开关 | 走专用 `create` 完成对应的唤起、静默创建或确认流程。接管成功与失败分别断言浏览器下载的取消和回退行为。 |
 | 新扩展连接新版 Host，同时安装扩展、读取列表、发送心跳 | 慢操作与快操作各自按 ID 结算。中文、重复筛选项、空数据和内层业务错误码与同版本远程 HTTP 调用一致。 |
 | 新扩展请求大任务列表，分别测试已协商分片、未协商分片和传输中断 | 已协商时，重组结果等于原始列表。新版 Host 在未协商时给出单帧超限错误。中断会清空已收分片，写操作结果未知时避免重放。 |
 | 升级时保留旧 Port、重启桌面、回退 Host 或连接旧桌面 IPC | 新 Port 重新探测。区分 Host 可连、桌面未启动、IPC 无转发路由、业务端点缺失。任一端先发布都保留可用下载路径。 |
