@@ -99,8 +99,15 @@ JS 函数保存在注册它的扩展上下文。扩展页面通过扩展内部 P
 
 **Gopeed 端如何把事件送回原浏览器。** ID 在打开确认面板前就已生成。它只在本次交互有效，保存在窗口启动参数中。
 
-1. 对显式接收事件的 v2 `create`，Host 从 Native 消息取出 `_id`，在现有 `POST /create` 的 `X-Gopeed-Host-Meta` 中带给 Flutter，并请求流式应答。主窗口的 `HostRpcService` 先登记这个 ID 对应的 IPC 响应流，再将 ID 随 `onCreate` 传到 `AppRouter.openCreateTask`。每条流只回到发起这次调用的 Host。
-2. 为 `AppWindowPayload.createTask` 增加可选的 `requestId`，值原样取自 `_id`，与 `createTask` 并列。桌面子窗口通过已有的 `WindowConfiguration.arguments` 拿到序列化的 payload，应用内的 `/create` 通过 GoRouter 的 `extra` 取得同一份数据。`AppWindowContent.build` 将它传给 `CreateTaskWindowPage`。普通手动创建可以省略此字段。
+1. 每个 v2 `create` 都由 Host 将 Native 消息的 `_id` 原样写入 `POST /create` 的 `X-Gopeed-Host-Meta`。Flutter 分别读取请求 ID 和事件订阅标记。
+
+   ```dart
+   final requestId = meta['_id'] as String?;
+   final wantsEvents = meta['events'] == true;
+   ```
+
+   打开面板时，主窗口将 `requestId` 随 `onCreate` 传到 `AppRouter.openCreateTask`。未订阅事件的 v2 调用也能在面板中取到 ID，Host 照常用它回复一次接管结果。只有请求订阅事件且能接通面板时，主窗口才在打开面板前登记该 ID 对应的 IPC 响应流。
+2. 为 `AppWindowPayload.createTask` 增加可选的 `requestId`，值原样取自 `_id`，与 `createTask` 并列。桌面子窗口通过已有的 `WindowConfiguration.arguments` 拿到序列化的 payload，应用内的 `/create` 通过 GoRouter 的 `extra` 取得同一份数据。`AppWindowContent.build` 将它传给 `CreateTaskWindowPage`。旧协议调用和手动创建可省略此字段。面板提供“返回浏览器下载”操作的依据是该次调用已接通事件流。
 3. 在已打开的 `/create` 页面复用表单时，现有流程通过 `pendingCreateTaskProvider` 只替换任务。该分支也需一起传递任务和 `requestId`。表单替换时，先结束上一次交互，再绑定新参数。若新任务来自手动操作，其 `requestId` 为空，避免按钮把操作送给上一次下载。
 4. 用户点击“返回浏览器下载”时，面板通过 `AppCapabilities` 拟新增的类型化窗口 RPC 报告自己的 `requestId` 和 `returnToBrowser`。主窗口找到登记的响应流，写入事件。Host 通过原 Native Port 发出 `{"_id":"r1","type":"event","event":"returnToBrowser"}`，扩展据此执行原调用的匿名函数。
 
@@ -110,7 +117,7 @@ JS 函数保存在注册它的扩展上下文。扩展页面通过扩展内部 P
 
 **下载动作。** Chrome 接管成功后会取消并清除原下载项。后续用户明确要求返回时，后台需等原下载的接管处理结束，再从保存的上下文发起一次浏览器下载，并使这次下载跳过扩展的再次拦截。仅在浏览器能重放原请求时才提供该操作。仅关闭面板、丢失连接或收到重复事件都不能触发下载。
 
-验收时并发打开 Chrome 和 Firefox 的面板、逆序点击，验证每条事件只投递给对应调用。模拟同一面板连续发送两次普通事件再选择返回，验证同一个函数依序收到三次通知，重复的返回事件只触发一次浏览器下载。另测接管应答前快速点击、关闭面板、重复事件、旧桌面、10 秒接管超时后迟到的应答和后台断连，确认下载只由对应的选择触发。对返回浏览器的实际下载同时覆盖 Chrome 下载事件和 Firefox 的响应头拦截。
+分别用带回调和省略回调的 v2 调用打开面板，两者都能从面板参数取到各自的原始 ID，只有前者登记事件流。并发打开 Chrome 和 Firefox 的面板、逆序点击，验证每条事件只投递给对应调用。模拟同一面板连续发送两次普通事件再选择返回，验证同一个函数依序收到三次通知，重复的返回事件只触发一次浏览器下载。另测接管应答前快速点击、关闭面板、重复事件、旧桌面、10 秒接管超时后迟到的应答和后台断连，确认下载只由对应的选择触发。对返回浏览器的实际下载同时覆盖 Chrome 下载事件和 Firefox 的响应头拦截。
 
 ### 管理功能如何唤醒客户端
 
