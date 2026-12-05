@@ -1,4 +1,3 @@
-import { GopeedTasks } from "./GopeedTasks"
 import {
   Cancel,
   CheckCircle,
@@ -192,7 +191,6 @@ function IndexPopup() {
             </ListItemButton>
           </ListItem>
         </List>
-        <GopeedTasks key={settings.remote.enabled ? settings.remote.selectedServer : "native"} />
       </Stack>
     </Theme>
   )

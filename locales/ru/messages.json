@@ -1,19 +1,4 @@
 {
-  "native_tasks": {
-    "message": "Задачи Gopeed"
-  },
-  "native_start": {
-    "message": "Запустить Gopeed"
-  },
-  "native_install": {
-    "message": "Установить расширение"
-  },
-  "native_legacy": {
-    "message": "Обновите Gopeed для управления задачами."
-  },
-  "native_unknown": {
-    "message": "Результат неизвестен. Проверьте установленные расширения."
-  },
   "settings": {
     "message": "Настройки"
   },
@@ -54,7 +39,7 @@
     "message": "Автозапуск"
   },
   "auto_wakeup_desc": {
-    "message": "Автоматически запускать Gopeed для загрузок и действий пользователя."
+    "message": "Автоматически открывать загрузчик и начинать загрузку, если он не запущен"
   },
   "domain_filter": {
     "message": "Фильтр доменов"

@@ -1,19 +1,4 @@
 {
-  "native_tasks": {
-    "message": "Attività Gopeed"
-  },
-  "native_start": {
-    "message": "Avvia Gopeed"
-  },
-  "native_install": {
-    "message": "Installa estensione"
-  },
-  "native_legacy": {
-    "message": "Aggiorna Gopeed per gestire le attività."
-  },
-  "native_unknown": {
-    "message": "Esito incerto. Controlla le estensioni installate."
-  },
   "settings": {
     "message": "Impostazioni"
   },
@@ -54,7 +39,7 @@
     "message": "Avvio automatico"
   },
   "auto_wakeup_desc": {
-    "message": "Avvia automaticamente Gopeed per download e azioni manuali."
+    "message": "Apri automaticamente il downloader e avvia il download quando non è in esecuzione"
   },
   "domain_filter": {
     "message": "Filtro domini"

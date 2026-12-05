@@ -1,19 +1,4 @@
 {
-  "native_tasks": {
-    "message": "Gopeed 任务"
-  },
-  "native_start": {
-    "message": "启动 Gopeed"
-  },
-  "native_install": {
-    "message": "安装扩展"
-  },
-  "native_legacy": {
-    "message": "升级 Gopeed 即可管理任务。"
-  },
-  "native_unknown": {
-    "message": "安装结果待确认，请检查已安装扩展后再试。"
-  },
   "settings": {
     "message": "设置"
   },
@@ -54,7 +39,7 @@
     "message": "自动唤醒"
   },
   "auto_wakeup_desc": {
-    "message": "下载或主动使用管理功能时自动启动 Gopeed。"
+    "message": "在下载器未运行时自动打开进行下载"
   },
   "domain_filter": {
     "message": "域名过滤"

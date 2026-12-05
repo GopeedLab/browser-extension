@@ -1,12 +1,12 @@
 # 浏览器扩展调用 Gopeed API 的技术方案
 
-状态为评估草案。文中的 v2 指 Native Messaging 协议版本。Gopeed 桌面客户端、浏览器扩展和 JS SDK 均独立发布。
+本次交付通信协议、SDK 适配器和连接能力查询。任务列表、进度展示、扩展安装入口和升级提示由后续 UI 接入。文中的 v2 指 Native Messaging 协议版本。Gopeed 桌面客户端、浏览器扩展和 JS SDK 均独立发布。
 
 ## 目标与范围
 
 扩展业务代码使用同一个 `@gopeed/rest` Client 访问支持 v2 的本机 Gopeed 或已配置的远程 Gopeed。任务列表返回 `Task[]`，进度沿用 Gopeed 的任务模型，安装 Gopeed 扩展返回其 identity。对于所有无请求 ID 的本地 Host，新扩展只兼容原有的运行检测和下载接管。
 
-v2 首发有两项已定要求。第一，目标版本 Gopeed 核心注册的全部 REST API 都可调用，逐项对照路由表中的 HTTP 方法和路径验收。已有 SDK 具名方法直接复用，尚无具名方法的端点通过 `request<T>()` 调用。第二，新版扩展和 Host 都必须实现大响应分片。完整 API 响应超过 Native Messaging 的单帧上限时，由后台重组后一次性交给调用方。首版进度可在任务页面可见期间轮询，合并重叠的刷新，关闭页面时停止。
+v2 首发有两项已定要求。第一，目标版本 Gopeed 核心注册的全部 REST API 都可调用，逐项对照路由表中的 HTTP 方法和路径验收。已有 SDK 具名方法直接复用，尚无具名方法的端点通过 `request<T>()` 调用。第二，新版扩展和 Host 都必须实现大响应分片。完整 API 响应超过 Native Messaging 的单帧上限时，由后台重组后一次性交给调用方。后续任务页可在可见期间轮询进度，关闭页面时停止。
 
 ## 已有实现
 
@@ -36,7 +36,7 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 
 ### 扩展后台的传输适配器
 
-后台按目标和当前 Port 发布连接能力。页面在本地握手期间显示连接状态，只有确认支持 v2 转发后才挂载任务列表、进度轮询和扩展管理操作。仅下载模式显示已有下载功能及升级提示。可使用 API 的本地和远程页面均调用同一个 Client，由 SDK 将 `Result<T>` 解包一次。协议版本、ID、队列和分片都封装在后台。
+调用方通过 `getGopeedConnection()` 获取当前目标的 `mode` 和 `running`。本地协商成功返回 `v2`，仅支持下载接管的连接返回 `legacy`，已配置的远程目标返回 `remote`。后续任务页可以在 `legacy` 时提示升级桌面端。支持 v2 的 Host 在桌面未启动时返回 `mode: "v2", running: false`，供调用方决定是否唤醒。
 
 | 后台确认的条件 | 适配器执行方式 |
 | --- | --- |
@@ -72,8 +72,8 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 
 | 触发场景 | 建议的行为 |
 | --- | --- |
-| 用户主动打开任务列表、点击刷新或安装扩展，且已开启自动唤醒 | 已运行就直接调用 API。未运行时后台发带 ID 的 `wakeup`，传入 `meta.silent: true`，在扩展内显示“正在启动 Gopeed”。收到成功应答后再发原始 `forward`。 |
-| 用户主动操作，但关闭了自动唤醒且桌面未运行 | 页面显示“启动 Gopeed 并继续”。用户点击后执行同一唤醒流程，再完成这次操作。现有开关说明只提到下载，若复用它应同步说明用户主动使用管理功能时也适用。 |
+| 用户主动打开任务列表、点击刷新或安装扩展，且已开启自动唤醒 | 已运行就直接调用 API。未运行时后台发带 ID 的 `wakeup`，传入 `meta.silent: true`，收到成功应答后再发原始 `forward`。 |
+| 用户主动操作，但关闭了自动唤醒且桌面未运行 | 适配器返回 `not_running`。后续页面可提供显式启动操作，使用 `explicit` 唤醒后再发送业务请求。 |
 | 握手、自动查询版本、定时刷新进度，或浏览器启动时恢复页面 | 只在桌面已运行时读取。用户退出 Gopeed 后，轮询暂停，页面可提供手动启动入口。 |
 
 例如扩展发送 `{"_id":"w1","method":"wakeup","meta":{"silent":true}}`，Host 在桌面 IPC 就绪后回复 `{"_id":"w1","code":0}`。随后的 API 请求使用新的 `_id`。
@@ -143,9 +143,9 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 
 | Gopeed 桌面与随附 Host | 旧浏览器扩展 | 新浏览器扩展 |
 | --- | --- | --- |
-| v1.6.8–v1.8.1，`ping/create` 通过进程探测和 URL scheme 接管下载 | 使用历史下载接管和桌面打开流程。 | 使用同一下载流程。本地任务列表、进度和扩展安装入口提示升级桌面端或选择已配置的远程服务。 |
+| v1.6.8–v1.8.1，`ping/create` 通过进程探测和 URL scheme 接管下载 | 使用历史下载接管和桌面打开流程。 | 使用同一下载流程。连接能力返回 `legacy`，远程服务按其自身能力工作。 |
 | v1.8.2–v1.8.3，`ping/create` 已走桌面 IPC | 下载接管沿用这个版本的静默或确认设置。 | 回退到仅下载模式，继续使用 `ping/create` 和 `meta.silent`。 |
-| 从 v1.9.0 引入无 ID 的 `forward`，包括已发布的 v2.0.0 | 继续使用无 ID 的下载命令。 | 同样回退到仅下载模式。新扩展只使用 `ping/create`，管理入口显示升级提示。 |
+| 从 v1.9.0 引入无 ID 的 `forward`，包括已发布的 v2.0.0 | 继续使用无 ID 的下载命令。 | 同样回退到仅下载模式。新扩展只使用 `ping/create`，连接能力返回 `legacy`。 |
 | 首个随附 v2 协议 Host 的桌面版本及后续兼容版本 | Host 识别无握手的旧消息，按原顺序回单帧。旧扩展照常接管下载和调用桌面确认流程。 | 握手回显 ID 后并发调用，按 ID 收取成功或失败结果。双方启用 `chunkedResponse` 时可收大响应。 |
 
 源码基线见 [扩展 v1.1.5](https://github.com/GopeedLab/browser-extension/blob/v1.1.5/background/index.ts)、[Gopeed v1.6.8](https://github.com/GopeedLab/gopeed/blob/v1.6.8/cmd/host/main.go)、[v1.8.2](https://github.com/GopeedLab/gopeed/blob/v1.8.2/cmd/host/main.go)、[v1.9.0](https://github.com/GopeedLab/gopeed/blob/v1.9.0/cmd/host/main.go) 和 [v2.0.0](https://github.com/GopeedLab/gopeed/blob/v2.0.0/cmd/host/main.go)。远程模式独立走配置的 HTTP 服务，旧扩展使用已有远程功能，新扩展按服务端实际端点提供 SDK 调用。
@@ -182,7 +182,7 @@ Flutter RPC 的 `readJSON` 当前用 `String.fromCharCodes(content)` 构造字�
 
 ## 建议交付顺序
 
-1. **SDK 与扩展先接入适配器。** 给 SDK 提供 transport，用已配置的远程服务验证任务列表、进度、扩展安装和业务错误。使用旧 Host 验证下载接管、仅下载界面及零 API 调用。
+1. **SDK 与扩展先接入适配器。** 给 SDK 提供 transport，用已配置的远程服务验证任务列表、进度、扩展安装和业务错误。使用旧 Host 验证下载接管、`legacy` 状态及零管理 API 调用。
 2. **Gopeed 发布兼容的 v2 Host。** 加握手、请求 ID、受限并发、完整帧写入、大响应分块和 UTF-8 修正。扩展根据能力自动启用，三个仓库无需在同一天发布。
 3. **按版本矩阵交叉验收。** 两代扩展分别连接表中四代桌面。先升级扩展、先升级桌面及从新版 Host 回滚都应落入对应模式。覆盖 Chrome/Edge 和 Firefox、Windows 命名管道及 macOS/Linux Unix socket。具体用例见下表。
 

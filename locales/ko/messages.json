@@ -1,19 +1,4 @@
 {
-  "native_tasks": {
-    "message": "Gopeed 작업"
-  },
-  "native_start": {
-    "message": "Gopeed 시작"
-  },
-  "native_install": {
-    "message": "확장 설치"
-  },
-  "native_legacy": {
-    "message": "작업을 관리하려면 Gopeed를 업데이트하세요."
-  },
-  "native_unknown": {
-    "message": "설치 결과를 확인할 수 없습니다. 설치된 확장을 확인하세요."
-  },
   "settings": {
     "message": "설정"
   },
@@ -54,7 +39,7 @@
     "message": "자동 실행"
   },
   "auto_wakeup_desc": {
-    "message": "다운로드 및 사용자 작업 시 Gopeed를 자동으로 시작합니다."
+    "message": "다운로더가 실행 중이 아니면 자동으로 열고 다운로드를 시작합니다"
   },
   "domain_filter": {
     "message": "도메인 필터"
