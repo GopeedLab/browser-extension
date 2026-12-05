@@ -201,7 +201,7 @@ Flutter RPC 的 `readJSON` 当前用 `String.fromCharCodes(content)` 构造字�
 
 SDK 传输改造和小响应透传的工作量较低。主要联调成本在 Host 混合版本、无 ID 超时恢复、大消息以及后台重启。扩展管理和任务列表界面可独立排期。
 
-扩展通过 TypeScript 复用 `@gopeed/types` 的数据模型。运行时由 `@gopeed/rest` 的 `Client` 生成方法和路径、解包 Gopeed 应答。扩展适配器负责本地握手、ID 和分片，以及选择本机或远程服务。[扩展实现](https://github.com/GopeedLab/browser-extension/pull/122) · [桌面实现](https://github.com/GopeedLab/gopeed/pull/1748) · [SDK 实现](https://github.com/GopeedLab/gopeed-js/pull/5)
+扩展通过 TypeScript 复用 `@gopeed/types` 的数据模型。运行时由 `@gopeed/rest` 的 `Client` 生成方法和路径、解包 Gopeed 应答。扩展适配器负责本地握手、ID 和分片，以及选择本机或远程服务。[扩展实现](https://github.com/GopeedLab/browser-extension/pull/121) · [桌面实现](https://github.com/GopeedLab/gopeed/pull/1748) · [SDK 实现](https://github.com/GopeedLab/gopeed-js/pull/5)
 
 ## 实现依据
 
