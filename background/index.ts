@@ -1,20 +1,28 @@
-import type { Server } from "~types"
-import { registerGopeedApi } from "~background/gopeed-api"
-import { connectNativeAndPost, hasNativePort, nativeConnection } from "~background/native"
-import path from "path"
-import Client from "~util/gopeed-sdk"
-import { type Request } from "@gopeed/types"
-import contentDisposition from "content-disposition"
+import path from "path";
+import { type Request } from "@gopeed/types";
+import contentDisposition from "content-disposition";
 
-import { Storage } from "@plasmohq/storage"
 
-import { requestServerSelection } from "~background/messages/api/select-server"
-import { skip as pressToSkip } from "~background/messages/api/skip"
-import { STORAGE_SETTINGS } from "~constants"
-import { getMessage } from "~i18n"
-import { getFullUrl } from "~options/components/RemoteSettings"
-import { defaultSettings, type Settings } from "~options/types"
-import { getMergedSettings } from "~util/settings"
+
+import { Storage } from "@plasmohq/storage";
+
+
+
+import { registerGopeedApi } from "~background/gopeed-api";
+import { requestServerSelection } from "~background/messages/api/select-server";
+import { skip as pressToSkip } from "~background/messages/api/skip";
+import { connectNativeAndPost, hasNativePort, nativeConnection } from "~background/native";
+import { STORAGE_SETTINGS } from "~constants";
+import { getMessage } from "~i18n";
+import { getFullUrl } from "~options/components/RemoteSettings";
+import { defaultSettings, type Settings } from "~options/types";
+import type { Server } from "~types";
+import Client from "~util/gopeed-sdk";
+import { getMergedSettings } from "~util/settings";
+
+
+
+
 
 export {}
 
@@ -79,7 +87,9 @@ function initContextMenus() {
     const downloadInfo: DownloadInfo = {
       url: url,
       filename: filename,
-      filesize: 0 // Unknown file size for context menu downloads
+      filesize: 0, // Unknown file size for context menu downloads
+      method: "GET",
+      privateDownload: tab?.incognito
     }
 
     // Get download handler and execute
@@ -200,34 +210,38 @@ interface DownloadInfo {
   filename: string
   filesize: number
   tabId?: number
+  method?: string
+  privateDownload?: boolean
 }
 
-const requestHeaderMap = new Map<string, Record<string, string>>()
+const requestHeaderMap = new Map<
+  string,
+  {
+    headers: Record<string, string>
+    method: string
+  }
+>()
 
 function storeRequestHeaders(
   details: chrome.webRequest.WebRequestHeadersDetails
 ) {
-  if (!details.requestHeaders || details.requestHeaders.length === 0) {
-    return
-  }
+  const requestHeaders = (details.requestHeaders ?? []).reduce<
+    Record<string, string>
+  >((acc, header) => {
+    if (header.name && header.value) {
+      acc[header.name] = header.value
+    }
+    return acc
+  }, {})
 
-  const requestHeaders = details.requestHeaders.reduce<Record<string, string>>(
-    (acc, header) => {
-      if (header.name && header.value) {
-        acc[header.name] = header.value
-      }
-      return acc
-    },
-    {}
-  )
-
-  if (Object.keys(requestHeaders).length > 0) {
-    requestHeaderMap.set(details.url, requestHeaders)
-  }
+  requestHeaderMap.set(details.url, {
+    headers: requestHeaders,
+    method: details.method
+  })
 }
 
 function consumeRequestHeaders(url: string): Record<string, string> {
-  const headers = requestHeaderMap.get(url) || {}
+  const headers = requestHeaderMap.get(url)?.headers || {}
   if (requestHeaderMap.has(url)) {
     requestHeaderMap.delete(url)
   }
@@ -311,20 +325,23 @@ async function handleBrowserDownload(
 ) {
   let paused = false
   let cancelled = false
+  let finishHandoff: (cancelled: boolean) => void
+  const handoffFinished = new Promise<boolean>((resolve) => {
+    finishHandoff = resolve
+  })
   const settings = settingsCache
   let handoffTimer: ReturnType<typeof setTimeout> | undefined
   const handoffController =
     suggest && !settings.remote.enabled ? new AbortController() : undefined
   // Include native host queue time in Chrome's filename-selection deadline.
-  const handoffTimeout =
-    handoffController
-      ? new Promise<boolean>((resolve) => {
-          handoffTimer = setTimeout(() => {
-            handoffController.abort()
-            resolve(false)
-          }, 10000)
-        })
-      : undefined
+  const handoffTimeout = handoffController
+    ? new Promise<boolean>((resolve) => {
+        handoffTimer = setTimeout(() => {
+          handoffController.abort()
+          resolve(false)
+        }, 10000)
+      })
+    : undefined
   try {
     if (item.byExtensionId === chrome.runtime.id) {
       return
@@ -332,7 +349,8 @@ async function handleBrowserDownload(
     const info: DownloadInfo = {
       url: item.finalUrl || item.url,
       filename: item.filename,
-      filesize: item.fileSize
+      filesize: item.fileSize,
+      privateDownload: item.incognito
     }
     const downloadUrl = item.finalUrl || item.url
     if (isFirefox && downloadEventSkipMap.get(downloadUrl)) {
@@ -355,7 +373,7 @@ async function handleBrowserDownload(
     }
 
     if (!settings.remote.enabled) {
-      const handoff = handler(handoffController?.signal)
+      const handoff = handler(handoffController?.signal, handoffFinished)
       const success = await (handoffTimeout
         ? Promise.race([handoff, handoffTimeout])
         : handoff)
@@ -374,6 +392,7 @@ async function handleBrowserDownload(
     try {
       if (paused && !cancelled) await chrome.downloads.resume(item.id)
     } finally {
+      finishHandoff(cancelled)
       suggest?.()
     }
   }
@@ -404,6 +423,19 @@ function checkContentDisposition(
 if (isFirefox) {
   chrome.webRequest.onHeadersReceived.addListener(
     function (res) {
+      // A returned download belongs to this extension. Firefox may observe its
+      // response before downloads.onCreated can inspect byExtensionId.
+      const { originUrl, incognito, cookieStoreId } = res as typeof res & {
+        originUrl?: string
+        incognito?: boolean
+        cookieStoreId?: string
+      }
+      if (
+        [originUrl, res.initiator].some(
+          (url) => url?.startsWith(chrome.runtime.getURL("/"))
+        )
+      )
+        return
       if (res.statusCode !== 200 || res.type == "xmlhttprequest") {
         return
       }
@@ -434,7 +466,10 @@ if (isFirefox) {
         url: res.url,
         filename,
         filesize,
-        tabId: res.tabId
+        tabId: res.tabId,
+        method: res.method,
+        privateDownload:
+          incognito || (!!cookieStoreId && cookieStoreId !== "firefox-default")
       }
       downloadEventSkipMap.set(res.url, true)
       if (!downloadFilter(info, settingsCache)) {
@@ -449,7 +484,14 @@ if (isFirefox) {
 
       if (!settings.remote.enabled) {
         // Firefox can decide at the response, before creating a download or save dialog.
-        return handler().then((success: boolean) => ({ cancel: success }))
+        let finish: (success: boolean) => void
+        const finished = new Promise<boolean>((resolve) => {
+          finish = resolve
+        })
+        return handler(undefined, finished).then((success: boolean) => {
+          finish(success)
+          return { cancel: success }
+        })
       }
 
       handler()
@@ -660,11 +702,38 @@ function handleNativeDownload(
     return
   }
 
-  return async (signal?: AbortSignal) => {
+  return async (signal?: AbortSignal, handoffFinished?: Promise<boolean>) => {
     try {
+      const captured = requestHeaderMap.get(info.url)
+      const method = info.method ?? captured?.method
+      const canReturn =
+        settings.confirmBeforeDownload &&
+        method === "GET" &&
+        !info.privateDownload &&
+        /^https?:\/\//i.test(info.url) &&
+        !Object.keys(captured?.headers ?? {}).some((name) =>
+          /^(authorization$|range$|x-)/i.test(name)
+        )
       const req = await toCreateRequest(info)
       const session = await nativeConnection()
-      await session.createTask({ req }, { silent: !settings.confirmBeforeDownload, signal })
+      await session.createTask(
+        { req },
+        {
+          silent: !settings.confirmBeforeDownload,
+          signal,
+          onEvent: canReturn
+            ? async (event) => {
+                if (event.type !== "returnToBrowser") return
+                if (handoffFinished && !(await handoffFinished)) return
+                const filename = info.filename?.split(/[\\/]/).pop()
+                await chrome.downloads.download({
+                  url: info.url,
+                  ...(filename ? { filename } : {})
+                })
+              }
+            : undefined
+        }
+      )
       if (signal?.aborted) return false
 
       if (!settings.confirmBeforeDownload && settings.notifyOnNativeSuccess) {

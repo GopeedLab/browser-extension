@@ -39,6 +39,7 @@ function event() {
 
 function setup({
   firefox = false,
+  v2 = false,
   response = { code: 0 },
   notify = false,
   running = true
@@ -57,7 +58,9 @@ function setup({
     disconnect: () => calls.push(["disconnect"]),
     postMessage(message) {
       if (message.method === "hello") {
-        queueMicrotask(() => port.onMessage.emit({ code: 1, message: "Unknown method: hello" }))
+        queueMicrotask(() => port.onMessage.emit(v2
+          ? { _id: message._id, code: 0, data: { protocolVersion: 2 } }
+          : { code: 1, message: "Unknown method: hello" }))
         return
       }
       messages.push(message)
@@ -67,7 +70,8 @@ function setup({
         if (response === "disconnect") port.onDisconnect.emit()
         else
           port.onMessage.emit(
-            message.method === "ping" ? { code: 0, data: running } : response
+            { ...(v2 ? { _id: message._id } : {}),
+              ...(message.method === "ping" ? { code: 0, data: running } : response) }
           )
       })
     }
@@ -237,6 +241,69 @@ test("filename selection is held until acknowledgement, then the cancelled place
       h.messages.map(({ method }) => method),
       ["create"]
     )
+  }
+})
+
+test("an immediate return waits for Chrome to finish handoff and replays the download only once", async () => {
+  const h = setup({ v2: true, response: "pending" })
+  h.settings.confirmBeforeDownload = true
+  h.chrome.webRequest.onBeforeSendHeaders.emit({
+    url: item.url,
+    method: "GET",
+    requestHeaders: []
+  })
+  let finishErase
+  h.chrome.downloads.erase = () =>
+    new Promise((resolve) => {
+      finishErase = resolve
+    })
+  const handoff = h.download()
+  await flush()
+  const req = h.messages.find((m) => m.method === "create")
+  assert.equal(req.meta.events, true)
+  h.port.onMessage.emit({ _id: req._id, code: 0 })
+  const event = { _id: req._id, type: "event", event: "returnToBrowser" }
+  h.port.onMessage.emit(event)
+  h.port.onMessage.emit(event)
+  await flush()
+  assert.deepEqual(
+    h.calls.map(([name]) => name),
+    ["cancel"]
+  )
+  finishErase()
+  await handoff
+  await flush()
+  assert.deepEqual(
+    h.calls.map(([name]) => name),
+    ["cancel", "download"]
+  )
+  assert.equal(h.calls[1][1].url, item.url)
+})
+
+test("a POST capture and an expired handoff cannot replay a browser download", async () => {
+  for (const method of ["POST", "GET"]) {
+    const h = setup({ v2: true, response: "pending" })
+    h.settings.confirmBeforeDownload = true
+    h.chrome.webRequest.onBeforeSendHeaders.emit({
+      url: item.url,
+      method,
+      requestHeaders: []
+    })
+    const handoff = h.download()
+    await flush()
+    const req = h.messages.at(-1)
+    assert.equal(!!req.meta.events, method === "GET")
+    const deadline = [...h.timers.values()].find((t) => t.delay === 10000)
+    deadline.callback()
+    await handoff
+    h.port.onMessage.emit({ _id: req._id, code: 0 })
+    h.port.onMessage.emit({
+      _id: req._id,
+      type: "event",
+      event: "returnToBrowser"
+    })
+    await flush()
+    assert.deepEqual(h.calls, [])
   }
 })
 

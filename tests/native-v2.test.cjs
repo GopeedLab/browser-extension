@@ -29,6 +29,7 @@ function fixture() {
     id: "extension",
     getURL: (page) => "chrome-extension://extension/" + page,
     onMessage: event(),
+    onConnect: event(),
     connectNative() {
       const port = {
         messages: [],
@@ -69,6 +70,7 @@ function fixture() {
       chrome: { runtime },
       crypto: webcrypto,
       TextDecoder,
+      AbortController,
       atob,
       btoa,
       URLSearchParams,
@@ -97,6 +99,31 @@ function fixture() {
     )
   runtime.sendMessage = ({ command }, callback) => {
     bridge(command).then(callback)
+  }
+  runtime.connect = ({ name }) => {
+    const makePort = () => ({ name, onMessage: event(), onDisconnect: event() })
+    const page = makePort()
+    const background = makePort()
+    let connected = true
+    background.sender = { id: runtime.id, url: runtime.getURL("popup.html") }
+    for (const [own, other] of [
+      [page, background],
+      [background, page]
+    ]) {
+      own.postMessage = (value) => {
+        if (!connected) throw Error("port closed")
+        queueMicrotask(() => {
+          if (connected) other.onMessage.emit(structuredClone(value))
+        })
+      }
+      own.disconnect = () => {
+        if (!connected) return
+        connected = false
+        queueMicrotask(() => other.onDisconnect.emit())
+      }
+    }
+    runtime.onConnect.emit(background)
+    return page
   }
   return { native, ports, timers, bridge, settings, getGopeedClient }
 }
@@ -421,4 +448,73 @@ test("explicit legacy wake shares the untagged queue and preserves the host resu
   }
   assert.equal(port.messages.filter((m) => m.method === "create").length, 1)
   assert.equal(port.messages.filter((m) => m.method === "forward").length, 0)
+})
+
+test("app callbacks survive the ACK, stay with their panel, and retire on its terminal event", async () => {
+  const h = fixture()
+  const { port } = await negotiate(h)
+  const client = h.getGopeedClient()
+  const received = []
+  const task = { req: { url: "https://example.com/a" } }
+  const opens = ["a", "b"].map((owner) =>
+    client.app.openCreateTask(task, (event) =>
+      received.push([owner, event.type, event.data])
+    )
+  )
+  await tick()
+  const [a, b] = port.messages.slice(-2)
+  assert.ok(a.meta.events && b.meta.events)
+  const send = (req, event, data) =>
+    port.onMessage.emit({ _id: req._id, type: "event", event, data })
+  send(a, "premature")
+  reply(port, b)
+  reply(port, a)
+  await Promise.all(opens)
+  assert.deepEqual(received, [])
+  send(b, "changed", 1)
+  send(a, "closed")
+  send(b, "changed", 2)
+  send(a, "returnToBrowser")
+  send(b, "returnToBrowser")
+  send(b, "returnToBrowser")
+  await tick()
+  assert.deepEqual(received, [
+    ["b", "changed", 1],
+    ["b", "changed", 2],
+    ["b", "returnToBrowser", undefined]
+  ])
+  assert.equal(h.timers.size, 0)
+})
+
+test("expired and disconnected panel callbacks cannot receive a late browser return", async () => {
+  for (const ending of ["abort", "expiry", "disconnect", "failure"]) {
+    const h = fixture()
+    const { session, port } = await negotiate(h)
+    const owner = new AbortController()
+    const seen = []
+    const ack = session.createTask(
+      { req: { url: "https://example.com" } },
+      {
+        silent: false,
+        signal: owner.signal,
+        onEvent: (event) => seen.push(event.type)
+      }
+    )
+    await tick()
+    const req = port.messages.at(-1)
+    reply(port, req, undefined, ending === "failure" ? 1 : 0)
+    if (ending === "failure") await assert.rejects(ack)
+    else await ack
+    if (ending === "abort") owner.abort()
+    if (ending === "expiry") [...h.timers.keys()][0]()
+    if (ending === "disconnect") port.onDisconnect.emit()
+    port.onMessage.emit({
+      _id: req._id,
+      type: "event",
+      event: "returnToBrowser"
+    })
+    await tick()
+    assert.deepEqual(seen, ["closed"])
+    assert.equal(h.timers.size, 0)
+  }
 })

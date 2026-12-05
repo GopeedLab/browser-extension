@@ -2,6 +2,13 @@ import type { CreateTaskWithRequest } from "@gopeed/types"
 
 import Client, { type RestRequest } from "~util/gopeed-sdk"
 
+export interface AppEvent {
+  type: string
+  data?: unknown
+}
+
+export type AppEventCallback = (event: AppEvent) => void | Promise<void>
+
 export interface GopeedConnection {
   target: string
   mode: "remote" | "v2" | "legacy"
@@ -71,6 +78,40 @@ async function call<T>(command: BridgeCommand): Promise<T> {
   return reply.value
 }
 
+function openPanel(
+  command: BridgeCommand,
+  callback: AppEventCallback
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const port = chrome.runtime.connect({ name: "gopeed-panel" })
+    port.onDisconnect.addListener(() => {
+      reject(
+        new ConnectionError(
+          "outcome_unknown",
+          chrome.runtime.lastError?.message || "Panel connection closed"
+        )
+      )
+    })
+    port.onMessage.addListener((message) => {
+      if (message.ok === false) {
+        reject(new ConnectionError(message.kind, message.message))
+        port.disconnect()
+      } else if (message.ok === true) {
+        resolve()
+      } else if (message.event) {
+        const event: AppEvent = message.event
+        if (event.type === "closed" || event.type === "returnToBrowser")
+          port.disconnect()
+        if (event.type !== "closed")
+          void Promise.resolve()
+            .then(() => callback(event))
+            .catch(console.error)
+      }
+    })
+    port.postMessage(command)
+  })
+}
+
 export function getGopeedConnection(): Promise<GopeedConnection> {
   return call({ action: "connection" })
 }
@@ -93,12 +134,17 @@ export function getGopeedClient({
   return {
     api,
     app: {
-      async openCreateTask(task: CreateTaskWithRequest): Promise<void> {
-        await call({
+      async openCreateTask(
+        task: CreateTaskWithRequest,
+        callback?: AppEventCallback
+      ): Promise<void> {
+        const command: BridgeCommand = {
           action: "openCreateTask",
           target: await getTarget(),
           task
-        })
+        }
+        if (callback) await openPanel(command, callback)
+        else await call(command)
       },
       async wake(): Promise<void> {
         await call({ action: "wake", target: await getTarget() })

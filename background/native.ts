@@ -1,5 +1,11 @@
 import type { CreateTaskWithRequest } from "@gopeed/types"
 
+import type { AppEvent } from "~util/gopeed-client"
+
+export type PanelListener = (event: AppEvent) => void | Promise<void>
+const PANEL_LIFETIME = 30 * 60 * 1000
+const MAX_PANELS = 64
+
 export interface HostRequest {
   method: string
   meta?: Record<string, unknown>
@@ -37,6 +43,10 @@ type Mode = "legacy" | "v2"
 
 export class NativeSession {
   private pending = new Map<string, Pending>()
+  private panels = new Map<
+    string,
+    { notify: PanelListener; dispose: () => void }
+  >()
   private queue: Promise<unknown> = Promise.resolve()
   private closed = false
   private buffered = 0
@@ -87,13 +97,23 @@ export class NativeSession {
   async request<T>(
     message: HostRequest,
     signal?: AbortSignal,
-    beforeSend?: () => Promise<void>
+    beforeSend?: () => Promise<void>,
+    onEvent?: PanelListener
   ): Promise<HostResponse<T>> {
     const mode = await this.ready
     if (mode === "v2") {
       if (beforeSend) await beforeSend()
+      const id = crypto.randomUUID()
+      if (onEvent && !signal?.aborted && !this.closed) {
+        if (this.panels.size < MAX_PANELS) {
+          this.watchPanel(id, onEvent, signal)
+          message = { ...message, meta: { ...message.meta, events: true } }
+        } else {
+          onEvent({ type: "closed" })
+        }
+      }
       return this.send(
-        crypto.randomUUID(),
+        id,
         message,
         message.method === "forward" ? 65000 : 30000,
         signal
@@ -101,6 +121,7 @@ export class NativeSession {
     }
     if (!["ping", "create", "wakeup"].includes(message.method))
       throw new NativeFailure("Legacy download mode")
+    onEvent?.({ type: "closed" })
     const next = this.queue.then(async () => {
       // Only an operation still waiting in the legacy queue can move to a new port.
       if (beforeSend) await beforeSend()
@@ -117,11 +138,13 @@ export class NativeSession {
     {
       silent,
       signal,
-      beforeSend
+      beforeSend,
+      onEvent
     }: {
       silent: boolean
       signal?: AbortSignal
       beforeSend?: () => Promise<void>
+      onEvent?: PanelListener
     }
   ): Promise<void> {
     // Older apps decode the base64 payload as Latin-1. Escape non-ASCII JSON first.
@@ -134,7 +157,8 @@ export class NativeSession {
     const result = await this.request(
       { method: "create", meta: { silent }, params },
       signal,
-      beforeSend
+      beforeSend,
+      silent ? undefined : onEvent
     )
     if (result.code !== 0)
       throw new NativeFailure(result.message || "Native create failed", true)
@@ -184,7 +208,37 @@ export class NativeSession {
     })
   }
 
+  private watchPanel(id: string, notify: PanelListener, signal?: AbortSignal) {
+    const close = () => this.panelEvent(id, { type: "closed" })
+    const timer = setTimeout(close, PANEL_LIFETIME)
+    this.panels.set(id, {
+      notify,
+      dispose: () => {
+        clearTimeout(timer)
+        signal?.removeEventListener("abort", close)
+      }
+    })
+    signal?.addEventListener("abort", close, { once: true })
+  }
+
+  private panelEvent(id: string, event: AppEvent) {
+    const panel = this.panels.get(id)
+    if (!panel) return
+    if (event.type === "closed" || event.type === "returnToBrowser") {
+      this.panels.delete(id)
+      panel.dispose()
+    }
+    void Promise.resolve()
+      .then(() => panel.notify(event))
+      .catch(console.error)
+  }
+
   private receive = (frame: any) => {
+    if (frame?.type === "event") {
+      if (typeof frame.event === "string" && !this.pending.has(frame._id))
+        this.panelEvent(frame._id, { type: frame.event, data: frame.data })
+      return
+    }
     // The handshake is the only request in flight until negotiation completes.
     const id = this.pending.has(this.helloId) ? this.helloId : frame?._id ?? ""
     const pending = this.pending.get(id)
@@ -246,6 +300,7 @@ export class NativeSession {
     this.pending.delete(id)
     this.buffered -= pending.bytes
     clearTimeout(pending.timer)
+    if (error || reply?.code !== 0) this.panelEvent(id, { type: "closed" })
     if (error) pending.reject(error)
     else pending.resolve(reply!)
   }
@@ -255,6 +310,7 @@ export class NativeSession {
     this.closed = true
     this.onClose()
     this.port.onMessage.removeListener(this.receive)
+    for (const id of this.panels.keys()) this.panelEvent(id, { type: "closed" })
     for (const id of this.pending.keys())
       this.finish(id, new NativeFailure(reason, true))
   }

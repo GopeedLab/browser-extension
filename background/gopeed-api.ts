@@ -1,7 +1,8 @@
 import {
   nativeConnection,
   NativeFailure,
-  type NativeSession
+  type NativeSession,
+  type PanelListener
 } from "~background/native"
 import type { Settings } from "~options/types"
 import type { Server } from "~types"
@@ -77,7 +78,11 @@ async function isRunning(session: NativeSession) {
 }
 
 export function registerGopeedApi(settings: () => Promise<Settings>) {
-  async function dispatch(command: BridgeCommand) {
+  async function dispatch(
+    command: BridgeCommand,
+    onEvent?: PanelListener,
+    signal?: AbortSignal
+  ) {
     const config = await settings()
     const selected = await target(config)
     if (command.action === "target") return selected.key
@@ -133,7 +138,9 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
         try {
           await session.createTask(command.task, {
             silent: false,
-            beforeSend: checkTarget
+            beforeSend: checkTarget,
+            onEvent,
+            signal
           })
         } catch (error) {
           if (error instanceof NativeFailure && error.sent)
@@ -203,15 +210,66 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
     }
   }
 
-  chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (message?.name !== "gopeed-rest") return
-    const page = sender.url?.split(/[?#]/)[0]
-    if (
-      sender.id !== chrome.runtime.id ||
-      !["popup.html", "options.html"].some(
+  function trusted(sender?: chrome.runtime.MessageSender) {
+    const page = sender?.url?.split(/[?#]/)[0]
+    return (
+      sender?.id === chrome.runtime.id &&
+      ["popup.html", "options.html"].some(
         (path) => page === chrome.runtime.getURL(path)
       )
-    ) {
+    )
+  }
+
+  chrome.runtime.onConnect.addListener((port) => {
+    if (port.name !== "gopeed-panel") return
+    if (!trusted(port.sender)) {
+      port.disconnect()
+      return
+    }
+    const owner = new AbortController()
+    port.onDisconnect.addListener(() => owner.abort())
+    const open = (command: BridgeCommand) => {
+      port.onMessage.removeListener(open)
+      if (command?.action !== "openCreateTask") {
+        port.disconnect()
+        return
+      }
+      function post(message: unknown) {
+        if (owner.signal.aborted) return
+        try {
+          port.postMessage(message)
+        } catch {
+          // The calling page can close before Chrome dispatches onDisconnect.
+          owner.abort()
+        }
+      }
+      // Deliver the ACK first, including when a legacy host immediately ends events.
+      const ack: Promise<unknown> = dispatch(
+        command,
+        (event) => {
+          void ack.then(
+            () => post({ event }),
+            () => {}
+          )
+        },
+        owner.signal
+      )
+      void ack.then(
+        () => post({ ok: true }),
+        (error) =>
+          post({
+            ok: false,
+            kind: error.kind ?? "transport",
+            message: error.message
+          })
+      )
+    }
+    port.onMessage.addListener(open)
+  })
+
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (message?.name !== "gopeed-rest") return
+    if (!trusted(sender)) {
       respond({ ok: false, message: "Untrusted Gopeed request" })
       return
     }
