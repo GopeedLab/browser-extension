@@ -145,15 +145,14 @@ function TaskPanel({ connection }: { connection: GopeedConnection }) {
     }
   }, [connection, expanded, refreshId])
 
-  async function install() {
+  async function install(wake: WakePolicy) {
     setInstalling(true)
     setInstallError("")
     setInstalled("")
     try {
-      const identity = await getGopeedClient(
-        connection,
-        "user"
-      ).installExtension({ url: gitUrl.trim() })
+      const identity = await getGopeedClient(connection, wake).installExtension(
+        { url: gitUrl.trim() }
+      )
       if (mounted.current) {
         setInstalled(identity)
         setGitUrl("")
@@ -215,8 +214,9 @@ function TaskPanel({ connection }: { connection: GopeedConnection }) {
             onChange={(event) => setGitUrl(event.target.value)}
           />
           <Button
-            disabled={installing || !gitUrl.trim() || offline}
-            onClick={install}>
+            disabled={installing || !gitUrl.trim()}
+            onClick={() => install(offline ? "explicit" : "user")}>
+            {offline && t("native_start") + " · "}
             {t("native_install")}
           </Button>
           {installError && <Alert severity="error">{installError}</Alert>}
