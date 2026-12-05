@@ -663,23 +663,9 @@ function handleNativeDownload(
   return async (signal?: AbortSignal) => {
     try {
       const req = await toCreateRequest(info)
-      const response = await connectNativeAndPost<string>({
-        method: "create",
-        meta: {
-          silent: !settings.confirmBeforeDownload
-        },
-        params: btoa(
-          JSON.stringify({ req }).replace(
-            /[\u007f-\uffff]/g,
-            (character) =>
-              "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0")
-          )
-        )
-      }, signal)
+      const session = await nativeConnection()
+      await session.createTask({ req }, { silent: !settings.confirmBeforeDownload, signal })
       if (signal?.aborted) return false
-      if (response?.code !== 0) {
-        throw new Error(response?.message || "Native download failed")
-      }
 
       if (!settings.confirmBeforeDownload && settings.notifyOnNativeSuccess) {
         await showNativeNotification(

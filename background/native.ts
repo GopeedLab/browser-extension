@@ -1,3 +1,5 @@
+import type { CreateTaskWithRequest } from "@gopeed/types"
+
 export interface HostRequest {
   method: string
   meta?: Record<string, unknown>
@@ -84,26 +86,58 @@ export class NativeSession {
 
   async request<T>(
     message: HostRequest,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    beforeSend?: () => Promise<void>
   ): Promise<HostResponse<T>> {
     const mode = await this.ready
-    if (mode === "v2")
+    if (mode === "v2") {
+      if (beforeSend) await beforeSend()
       return this.send(
         crypto.randomUUID(),
         message,
         message.method === "forward" ? 65000 : 30000,
         signal
       ) as Promise<HostResponse<T>>
+    }
     if (message.method !== "ping" && message.method !== "create")
       throw new NativeFailure("Legacy download mode")
     const next = this.queue.then(async () => {
       // Only an operation still waiting in the legacy queue can move to a new port.
-      if (this.closed)
+      if (beforeSend) await beforeSend()
+      else if (this.closed)
         return (await nativeConnection()).request(message, signal)
       return this.send("", message, 30000, signal)
     })
     this.queue = next.catch(() => {})
     return next as Promise<HostResponse<T>>
+  }
+
+  async createTask(
+    task: CreateTaskWithRequest,
+    {
+      silent,
+      signal,
+      beforeSend
+    }: {
+      silent: boolean
+      signal?: AbortSignal
+      beforeSend?: () => Promise<void>
+    }
+  ): Promise<void> {
+    // Older apps decode the base64 payload as Latin-1. Escape non-ASCII JSON first.
+    const params = btoa(
+      JSON.stringify(task).replace(
+        /[\u007f-\uffff]/g,
+        (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")
+      )
+    )
+    const result = await this.request(
+      { method: "create", meta: { silent }, params },
+      signal,
+      beforeSend
+    )
+    if (result.code !== 0)
+      throw new NativeFailure(result.message || "Native create failed", true)
   }
 
   wake(): Promise<void> {

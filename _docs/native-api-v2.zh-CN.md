@@ -20,13 +20,19 @@ v2 首发有两项已定要求。第一，目标版本 Gopeed 核心注册的全
 
 ## JS SDK 与调用入口
 
-在 `@gopeed/rest` 增加可注入的 transport。SDK 负责端点、参数编码、解开 `Result<T>` 和抛出 `ApiError`。默认 HTTP transport 保留 `new Client({ host, token })` 的用法。扩展封装 `getGopeedClient()` 供业务使用，返回配置好 transport 的 SDK Client。
+在 `@gopeed/rest` 增加可注入的 transport。SDK 负责端点、参数编码、解开 `Result<T>` 和抛出 `ApiError`。默认 HTTP transport 保留 `new Client({ host, token })` 的用法。扩展封装 `getGopeedClient()` 供业务使用，返回包含 `api` 和 `app` 两个模块的客户端。
 
 ```ts
 const client = getGopeedClient()
-const tasks = await client.getTasks()
-const identity = await client.installExtension({ url: gitUrl })
+const task = { req: { url: downloadUrl } }
+const tasks = await client.api.getTasks()
+// 直接创建
+const id = await client.api.createTask(task)
+// 在需要确认的操作中，改为交给 Gopeed 应用
+await client.app.openCreateTask(task)
 ```
+
+`client.api` 是配置好 transport 的 SDK Client，REST 调用可使用本地 v2 或已配置的远程服务。`client.app` 操作本机 Gopeed 应用。`openCreateTask` 复用专用 `create`，由应用按需启动并接手确认流程，返回 `Promise<void>`。新旧 Host 均可接收该命令。显式唤醒 `client.app.wake()` 使用 v2 的 `wakeup`。当前远程 HTTP 目标上的应用操作返回 `unsupported`。
 
 transport 接收 HTTP method、相对 API 路径、保留重复键的查询串、可选 JSON body，交回完整的 `Result<T>`，并可附带传输层实际拿到的 HTTP 状态。HTTP 和 Native 共用一处业务错误解析，保留原始 `code/msg`，修正当前 SDK 的兜底 catch 把业务错误统一改写为 1000 的行为。现有桌面内层调用会丢弃 HTTP 状态，因此协议只保证 Gopeed 业务结果和错误码。
 
@@ -56,7 +62,7 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 
 ### 下载接管的专用 create 命令
 
-浏览器拦截下载和右键下载在两代本地协议下都使用 Host 的 `create`。旧连接发无 ID 消息，v2 连接可用 ID 匹配同一命令的应答。业务代码主动调用 `client.createTask()` 时，走所选目标的 REST API，返回任务 ID。下载接管的应答只确认这次请求已交给桌面处理，用户此时可能仍在确认窗中。
+浏览器拦截下载和右键下载在两代本地协议下都使用 Host 的 `create`。旧连接发无 ID 消息，v2 连接可用 ID 匹配同一命令的应答。业务代码主动调用 `client.api.createTask()` 时，走所选目标的 REST API，返回任务 ID。下载接管的应答只确认这次请求已交给桌面处理，用户此时可能仍在确认窗中。
 
 | 用户场景 | 沿用的处理 |
 | --- | --- |
@@ -70,7 +76,7 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 
 Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IPC，若已运行就立即返回，否则按 `meta.silent` 选择启动方式，再等待 IPC 就绪。现有扩展的本地下载通过专用 `create` 间接唤醒桌面。新管理功能可在 v2 握手成功后由后台适配器直接调用 `wakeup`，让页面继续使用原来的 SDK 方法。[Host 的唤醒实现](https://github.com/GopeedLab/gopeed/blob/v1.9.0/cmd/host/main.go#L40-L60) · [独立命令入口](https://github.com/GopeedLab/gopeed/blob/v1.9.0/cmd/host/main.go#L84-L95)
 
-`getGopeedClient()` 默认只连接已经运行的桌面。使用 `getGopeedClient({ wake: "if-enabled" })` 时遵循自动唤醒设置。`getGopeedClient({ wake: "always" })` 允许直接启动桌面。这些选项属于扩展适配器。
+`client.api` 默认只访问已经运行的本机 Gopeed。使用 `getGopeedClient({ wake: "if-enabled" })` 时遵循自动唤醒设置。`getGopeedClient({ wake: "always" })` 允许直接启动桌面。这些选项属于扩展适配器。
 
 | 触发场景 | 建议的行为 |
 | --- | --- |
@@ -94,7 +100,7 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 {"_id":"r42","code":0,"data":{"code":0,"msg":"","data":[]}}
 ```
 
-外层 `code/message` 表示 Host 是否完成转发。内层 `code/msg/data` 是 Gopeed 的原始结果。例如收到外层 0、内层 2001 时，`client.getTask(id)` 应抛出保留 2001 的 `ApiError`。断线和超时由 transport 单独报告。传参使用 JSON，重复查询参数保留为数组或已编码的查询串。仅历史 `create` 沿用已有 base64 格式。
+外层 `code/message` 表示 Host 是否完成转发。内层 `code/msg/data` 是 Gopeed 的原始结果。例如收到外层 0、内层 2001 时，`client.api.getTask(id)` 应抛出保留 2001 的 `ApiError`。断线和超时由 transport 单独报告。传参使用 JSON，重复查询参数保留为数组或已编码的查询串。仅历史 `create` 沿用已有 base64 格式。
 
 ### 错误处理
 
@@ -160,7 +166,7 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 - **桌面与 Host 更新不同步。** 桌面已更新而浏览器仍连着旧 Host 时，该 Port 只支持下载接管。重连并成功协商 v2 后，才可以用带 ID 的 `forward(GET /api/v1/info)` 验证桌面链路。若新版 Host 连到缺少 `/forward` 的旧桌面，提示升级或重启桌面，保留双方可用的下载命令。IPC 与业务 API 的“路由不存在”要分别处理。
 - **同一连接上的回包格式。** 新 Host 以兼容模式启动。首个请求是无 ID 的旧命令时，整个 Port 走串行单帧模式。只有带 ID 的 `hello` 协商成功才允许后续请求并发及分片。扩展或桌面回滚后，新建 Port 按相同流程探测。
 
-旧协议若有请求超时，沿用 #119 的超时断连逻辑，在新 Port 上重新协商，确保下一项收不到迟到的无 ID 回复。扩展主分支的超时为 30 秒，现有 Host 的转发超时为 60 秒。接入解析和安装等慢请求时，需要让两端的超时配合。下载接管中的“在桌面确认”继续调用 `create`。需要任务 ID 的 SDK 调用 `client.createTask()` 与其他 SDK 方法共用同一能力判断。
+旧协议若有请求超时，沿用 #119 的超时断连逻辑，在新 Port 上重新协商，确保下一项收不到迟到的无 ID 回复。扩展主分支的超时为 30 秒，现有 Host 的转发超时为 60 秒。接入解析和安装等慢请求时，需要让两端的超时配合。下载接管中的“在桌面确认”继续调用 `create`。需要任务 ID 的 SDK 调用 `client.api.createTask()` 与其他 SDK 方法共用同一能力判断。
 
 ## 大响应和编码
 
@@ -176,7 +182,7 @@ Host 执行一次 API 调用，将完整应答（含 `_id/code/data` 或 `_id/co
 | r42 | chunk | 1 | 3 |
 | r42 | chunk | 2 | 3 |
 
-512 KiB 原始字节经 base64 编码约为 683 KiB，Host 写出前仍按最终 JSON 的 UTF-8 字节数校验单帧大小。多个请求的分片可以交错。background 按 Port 和 `_id` 暂存分片，收齐 `0..total-1` 后按序拼接解码后的字节，再进行一次 UTF-8 解码和 JSON 解析，沿用单帧的成功或错误处理。这样即使切分位置落在中文文件名的一个字符中间，也可完整还原。业务侧的 `await client.getTasks()` 只结算一次。
+512 KiB 原始字节经 base64 编码约为 683 KiB，Host 写出前仍按最终 JSON 的 UTF-8 字节数校验单帧大小。多个请求的分片可以交错。background 按 Port 和 `_id` 暂存分片，收齐 `0..total-1` 后按序拼接解码后的字节，再进行一次 UTF-8 解码和 JSON 解析，沿用单帧的成功或错误处理。这样即使切分位置落在中文文件名的一个字符中间，也可完整还原。业务侧的 `await client.api.getTasks()` 只结算一次。
 
 接收端校验序号范围、总片数一致性及单请求和整条连接的缓存上限。重复片只计一次。超时、断线或数据无效时，清理缓存并拒绝受影响的调用，所有迟到分片随该请求失效。v2 的完整应答上限为 64 MiB，旧协议的单帧上限为 1 MiB。超过对应上限时，新 Host 回一条简短的错误。已发布的旧 Host 仍受浏览器单帧限制。
 

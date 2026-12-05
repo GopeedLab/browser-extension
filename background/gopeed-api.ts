@@ -80,6 +80,7 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
   async function dispatch(command: BridgeCommand) {
     const config = await settings()
     const selected = await target(config)
+    if (command.action === "target") return selected.key
     if (command.action === "connection") {
       if ("server" in selected)
         return {
@@ -99,8 +100,43 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
         running
       } satisfies GopeedConnection
     }
-    if (command.action !== "request" || selected.key !== command.target)
+    if (selected.key !== command.target)
       throw new Error("Gopeed connection changed")
+    async function checkTarget() {
+      if ((await target(await settings())).key !== selected.key)
+        throw new ConnectionError("transport", "Gopeed connection changed")
+    }
+    if (command.action === "openCreateTask" || command.action === "wake") {
+      if ("server" in selected)
+        throw new ConnectionError(
+          "unsupported",
+          "App commands require a local Gopeed connection"
+        )
+      const { session } = selected
+      if (command.action === "wake") {
+        if ((await session.ready) !== "v2")
+          throw new ConnectionError(
+            "upgrade_required",
+            "Upgrade Gopeed to use the wake command"
+          )
+        await session.wake()
+      } else {
+        if (typeof command.task?.req?.url !== "string" || !command.task.req.url)
+          throw new ConnectionError("transport", "A download URL is required")
+        try {
+          await session.createTask(command.task, {
+            silent: false,
+            beforeSend: checkTarget
+          })
+        } catch (error) {
+          if (error instanceof NativeFailure && error.sent)
+            throw new ConnectionError("outcome_unknown", error.message)
+          throw error
+        }
+      }
+      return
+    }
+    if (command.action !== "request") throw new Error("Unknown Gopeed command")
     const { request, wake } = command
     validate(request)
     const read = request.method === "GET"
@@ -119,7 +155,10 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
     }
     const { session } = selected
     if ((await session.ready) !== "v2")
-      throw new Error("Gopeed connection changed")
+      throw new ConnectionError(
+        "upgrade_required",
+        "Upgrade Gopeed to use the REST API"
+      )
     if (!(await isRunning(session))) {
       if (!(wake === "always" || (wake === "if-enabled" && config.autoWakeup)))
         throw new ConnectionError("not_running", "Gopeed is not running")
@@ -127,8 +166,7 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
     }
     if (!(await supportsDesktopForward(session)))
       throw new ConnectionError("upgrade_required", "Upgrade or restart Gopeed")
-    if ((await target(await settings())).key !== command.target)
-      throw new Error("Gopeed connection changed")
+    await checkTarget()
     try {
       const result = await session.request<{ code: number }>({
         method: "forward",

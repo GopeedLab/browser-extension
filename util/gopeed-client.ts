@@ -1,3 +1,5 @@
+import type { CreateTaskWithRequest } from "@gopeed/types"
+
 import Client, { type RestRequest } from "~util/gopeed-sdk"
 
 export interface GopeedConnection {
@@ -9,6 +11,9 @@ export interface GopeedConnection {
 type WakePolicy = "if-enabled" | "always"
 export type BridgeCommand =
   | { action: "connection" }
+  | { action: "target" }
+  | { action: "wake"; target: string }
+  | { action: "openCreateTask"; target: string; task: CreateTaskWithRequest }
   | {
       action: "request"
       target: string
@@ -20,6 +25,7 @@ export type FailureKind =
   | "outcome_unknown"
   | "not_running"
   | "upgrade_required"
+  | "unsupported"
 
 export class ConnectionError extends Error {
   constructor(
@@ -32,7 +38,8 @@ export class ConnectionError extends Error {
 
 async function call<T>(command: BridgeCommand): Promise<T> {
   const lostReply =
-    command.action === "request" && command.request.method !== "GET"
+    command.action === "openCreateTask" ||
+    (command.action === "request" && command.request.method !== "GET")
       ? "outcome_unknown"
       : "transport"
   type Reply = { ok: boolean; value?: T; kind?: FailureKind; message?: string }
@@ -71,15 +78,31 @@ export function getGopeedConnection(): Promise<GopeedConnection> {
 export function getGopeedClient({
   connection,
   wake
-}: { connection?: GopeedConnection; wake?: WakePolicy } = {}): Client {
-  let target = connection && Promise.resolve(connection)
-  return new Client({
-    transport: async (request) => {
-      target ??= getGopeedConnection()
-      const { target: key, mode } = await target
-      if (mode === "legacy")
-        throw new ConnectionError("transport", "Gopeed connection changed")
-      return call({ action: "request", target: key, request, wake })
-    }
+}: { connection?: GopeedConnection; wake?: WakePolicy } = {}) {
+  let target = connection && Promise.resolve(connection.target)
+  function getTarget() {
+    return (target ??= call<string>({ action: "target" }).catch((error) => {
+      target = undefined
+      throw error
+    }))
+  }
+  const api = new Client({
+    transport: async (request) =>
+      call({ action: "request", target: await getTarget(), request, wake })
   })
+  return {
+    api,
+    app: {
+      async openCreateTask(task: CreateTaskWithRequest): Promise<void> {
+        await call({
+          action: "openCreateTask",
+          target: await getTarget(),
+          task
+        })
+      },
+      async wake(): Promise<void> {
+        await call({ action: "wake", target: await getTarget() })
+      }
+    }
+  }
 }

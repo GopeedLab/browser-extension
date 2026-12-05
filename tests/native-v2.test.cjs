@@ -46,7 +46,7 @@ function fixture() {
       return port
     }
   }
-  const modules = { "~util/gopeed-sdk": {} }
+  const modules = {}
   function load(name) {
     let code = compiled.get(name)
     if (!code) {
@@ -70,6 +70,8 @@ function fixture() {
       crypto: webcrypto,
       TextDecoder,
       atob,
+      btoa,
+      URLSearchParams,
       setTimeout: (fn, delay) => {
         timers.set(fn, delay)
         return fn
@@ -80,7 +82,10 @@ function fixture() {
     return exports
   }
   const native = load("background/native")
-  load("util/gopeed-client")
+  modules["~util/gopeed-sdk"] = load(
+    "node_modules/@gopeed/sdk-source/packages/gopeed-rest/src/index"
+  )
+  const { getGopeedClient } = load("util/gopeed-client")
   load("background/gopeed-api").registerGopeedApi(async () => settings)
   const bridge = (command, url = runtime.getURL("popup.html")) =>
     new Promise((resolve) =>
@@ -90,7 +95,10 @@ function fixture() {
         resolve
       )
     )
-  return { native, ports, timers, bridge, settings }
+  runtime.sendMessage = ({ command }, callback) => {
+    bridge(command).then(callback)
+  }
+  return { native, ports, timers, bridge, settings, getGopeedClient }
 }
 
 function reply(port, request, data, code = 0) {
@@ -290,5 +298,87 @@ test("passive reads do not wake, concurrent user operations share one wake, and 
   assert.equal((await read).value.code, 2001)
   port.onDisconnect.emit()
   assert.equal((await write).kind, "outcome_unknown")
+  assert.equal(h.ports.length, 1)
+})
+
+test("one client opens the app creation flow and creates tasks through the SDK", async () => {
+  const h = fixture()
+  const { port } = await negotiate(h)
+  const client = h.getGopeedClient()
+  const task = {
+    req: { url: "https://example.com/文件.zip" },
+    opts: { name: "文件.zip" }
+  }
+  const opened = client.app.openCreateTask(task)
+  await tick()
+  const create = port.messages.at(-1)
+  assert.deepEqual(
+    port.messages.map((m) => m.method),
+    ["hello", "create"]
+  )
+  assert.equal(create.meta.silent, false)
+  assert.ok(create._id)
+  assert.deepEqual(JSON.parse(atob(create.params)), task)
+  reply(port, create)
+  assert.equal(await opened, undefined)
+
+  const result = client.api.createTask(task)
+  await tick()
+  reply(port, port.messages.at(-1), true)
+  await tick()
+  reply(port, port.messages.at(-1), { code: 0, data: { version: "test" } })
+  await tick()
+  const forward = port.messages.at(-1)
+  assert.equal(forward.method, "forward")
+  assert.equal(forward.params.method, "POST")
+  assert.equal(forward.params.path, "/api/v1/tasks")
+  assert.deepEqual(forward.params.data, task)
+  reply(port, forward, { code: 0, data: "task-id" })
+  assert.equal(await result, "task-id")
+
+  const waking = Promise.all([client.app.wake(), client.app.wake()])
+  await tick()
+  assert.equal(port.messages.filter((m) => m.method === "wakeup").length, 1)
+  reply(port, port.messages.at(-1))
+  await waking
+})
+
+test("legacy app creation works independently of REST and never replays an unacknowledged handoff", async () => {
+  const h = fixture()
+  const client = h.getGopeedClient()
+  const task = { req: { url: "https://example.com/file" } }
+  const create = client.app.openCreateTask(task)
+  await tick()
+  const port = h.ports[0]
+  port.onMessage.emit({ code: 1, message: "Unknown method: hello" })
+  await tick()
+  const msg = port.messages.at(-1)
+  assert.equal(msg.method, "create")
+  assert.equal(msg._id, undefined)
+  await assert.rejects(
+    client.api.getTasks(),
+    (e) => e.kind === "upgrade_required"
+  )
+  await assert.rejects(client.app.wake(), (e) => e.kind === "upgrade_required")
+  const queued = client.app.openCreateTask(task)
+  await tick()
+  h.settings.remote = {
+    enabled: true,
+    selectedServer: "http://remote",
+    servers: [{ protocol: "http", url: "remote" }]
+  }
+  port.onDisconnect.emit()
+  await assert.rejects(create, (e) => e.kind === "outcome_unknown")
+  await assert.rejects(queued, (e) => e.kind === "transport")
+  assert.deepEqual(
+    port.messages.map((m) => m.method),
+    ["hello", "create"]
+  )
+  const remote = h.getGopeedClient()
+  await assert.rejects(
+    remote.app.openCreateTask(task),
+    (e) => e.kind === "unsupported"
+  )
+  await assert.rejects(remote.app.wake(), (e) => e.kind === "unsupported")
   assert.equal(h.ports.length, 1)
 })
