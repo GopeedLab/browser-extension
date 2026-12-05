@@ -1,0 +1,263 @@
+const assert = require("node:assert/strict")
+const { webcrypto } = require("node:crypto")
+const fs = require("node:fs")
+const path = require("node:path")
+const test = require("node:test")
+const vm = require("node:vm")
+const ts = require("typescript")
+
+const compiled = new Map()
+const tick = () => new Promise(setImmediate)
+const v2 = {
+  protocolVersion: 2,
+  forward: true,
+  capabilities: ["chunkedResponse"]
+}
+
+function event() {
+  const members = new Set()
+  return {
+    addListener: (fn) => members.add(fn),
+    removeListener: (fn) => members.delete(fn),
+    emit: (...args) => {
+      for (const fn of members) fn(...args)
+    }
+  }
+}
+
+function fixture() {
+  const ports = []
+  const timers = new Map()
+  const settings = { autoWakeup: true, remote: { enabled: false } }
+  const runtime = {
+    id: "extension",
+    getURL: (page) => "chrome-extension://extension/" + page,
+    onMessage: event(),
+    connectNative() {
+      const port = {
+        messages: [],
+        onMessage: event(),
+        onDisconnect: event(),
+        postMessage(message) {
+          this.messages.push(message)
+        },
+        // Chrome only notifies the other endpoint for an explicit disconnect.
+        disconnect() {
+          this.closed = true
+        }
+      }
+      ports.push(port)
+      return port
+    }
+  }
+  const modules = { "~util/gopeed-sdk": {} }
+  function load(name) {
+    let code = compiled.get(name)
+    if (!code) {
+      const source = fs.readFileSync(
+        path.resolve(__dirname, "..", name + ".ts"),
+        "utf8"
+      )
+      code = ts.transpileModule(source, {
+        compilerOptions: {
+          module: ts.ModuleKind.CommonJS,
+          target: ts.ScriptTarget.ES2022
+        }
+      }).outputText
+      compiled.set(name, code)
+    }
+    const exports = {}
+    vm.runInNewContext(code, {
+      exports,
+      require: (id) => modules[id],
+      chrome: { runtime },
+      crypto: webcrypto,
+      TextDecoder,
+      atob,
+      setTimeout: (fn, delay) => {
+        timers.set(fn, delay)
+        return fn
+      },
+      clearTimeout: (fn) => timers.delete(fn)
+    })
+    modules["~" + name] = exports
+    return exports
+  }
+  const native = load("background/native")
+  load("util/gopeed-client")
+  load("background/gopeed-api").registerGopeedApi(async () => settings)
+  const bridge = (command, url = runtime.getURL("popup.html")) =>
+    new Promise((resolve) =>
+      runtime.onMessage.emit(
+        { name: "gopeed-rest", command },
+        { id: runtime.id, url },
+        resolve
+      )
+    )
+  return { native, ports, timers, bridge, settings }
+}
+
+function reply(port, request, data, code = 0) {
+  port.onMessage.emit({ _id: request._id, code, data })
+}
+
+async function negotiate(h) {
+  const first = h.native.nativeConnection()
+  assert.equal(h.native.nativeConnection(), first)
+  const port = h.ports[0]
+  reply(port, port.messages[0], v2)
+  return { session: await first, port }
+}
+
+test("v2 multiplexes operations and reassembles interleaved UTF-8 chunks only once", async () => {
+  const { session, port } = await negotiate(fixture())
+  const slow = session.request({ method: "forward" })
+  const fast = session.request({ method: "ping" })
+  await tick()
+  const [, a, b] = port.messages
+  assert.notEqual(a._id, b._id)
+  const body = Buffer.from(
+    JSON.stringify({ _id: a._id, code: 0, data: "文件" })
+  )
+  const split = body.indexOf(Buffer.from("文")) + 1
+  const chunks = [body.subarray(0, split), body.subarray(split)].map(
+    (part, seq) => ({
+      _id: a._id,
+      type: "chunk",
+      seq,
+      total: 2,
+      data: part.toString("base64")
+    })
+  )
+  port.onMessage.emit(chunks[1])
+  port.onMessage.emit(chunks[1])
+  reply(port, b, true)
+  assert.equal((await fast).data, true)
+  port.onMessage.emit(chunks[0])
+  assert.equal((await slow).data, "文件")
+})
+
+test("invalid and interrupted chunk streams reject only the associated request", async () => {
+  const h = fixture()
+  const { session, port } = await negotiate(h)
+  for (const end of ["invalid", "incomplete", "timeout", "disconnect"]) {
+    const result = session.request({ method: "forward" })
+    await tick()
+    const req = port.messages.at(-1)
+    const chunk = {
+      _id: req._id,
+      type: "chunk",
+      data: "WA==",
+      seq: 0,
+      total: 2
+    }
+    port.onMessage.emit(chunk)
+    if (end === "invalid") port.onMessage.emit({ ...chunk, total: 4 })
+    if (end === "incomplete") reply(port, req, "unexpected")
+    if (end === "timeout") [...h.timers.keys()][0]()
+    if (end === "disconnect") port.onDisconnect.emit()
+    await assert.rejects(result, (error) => error.sent === true)
+    port.onMessage.emit({ ...chunk, seq: 1 })
+    assert.equal(h.timers.size, 0)
+  }
+})
+
+test("a mismatched handshake isolates the legacy port and a legacy timeout permits reconnection", async () => {
+  const h = fixture()
+  const connecting = h.native.nativeConnection()
+  const probe = h.ports[0]
+  reply(probe, { _id: "wrong" }, v2)
+  await tick()
+  assert.equal(probe.closed, true)
+  const legacy = h.ports[1]
+  assert.equal(legacy.messages[0].method, "ping")
+  reply(legacy, {}, false)
+  const session = await connecting
+  assert.equal(await session.ready, "legacy")
+  await assert.rejects(session.request({ method: "forward" }))
+  const create = session.request({ method: "create" })
+  await tick()
+  const timeout = [...h.timers.keys()][0]
+  timeout()
+  await assert.rejects(create, /timed out/)
+  const reconnect = h.native.nativeConnection()
+  const fresh = h.ports[2]
+  legacy.onMessage.emit({ code: 0 })
+  reply(fresh, fresh.messages[0], v2)
+  assert.equal(await (await reconnect).ready, "v2")
+})
+
+test("only trusted pages can forward, and a legacy desktop never receives a mutation", async () => {
+  const h = fixture()
+  assert.equal(
+    (await h.bridge({ action: "connection" }, "https://example.com")).ok,
+    false
+  )
+  assert.equal(h.ports.length, 0)
+  const { port } = await negotiate(h)
+  const status = h.bridge({ action: "connection" })
+  await tick()
+  reply(port, port.messages.at(-1), true)
+  await tick()
+  assert.equal(port.messages.at(-1).params.path, "/api/v1/info")
+  reply(port, port.messages.at(-1), undefined, 2)
+  const { value } = await status
+  assert.equal(value.mode, "legacy")
+  const write = h.bridge({
+    action: "request",
+    target: value.target,
+    request: { method: "POST", path: "/api/v1/extensions" },
+    wake: "user"
+  })
+  await tick()
+  reply(port, port.messages.at(-1), true)
+  assert.equal((await write).kind, "upgrade_required")
+  assert.equal(
+    port.messages.filter((m) => m.params?.method === "POST").length,
+    0
+  )
+})
+
+test("passive reads do not wake, concurrent user operations share one wake, and uncertain writes are not replayed", async () => {
+  const h = fixture()
+  const { port } = await negotiate(h)
+  const status = h.bridge({ action: "connection" })
+  await tick()
+  reply(port, port.messages.at(-1), false)
+  const { value } = await status
+  const request = (method, wake) =>
+    h.bridge({
+      action: "request",
+      target: value.target,
+      request: { method, path: "/api/v1/extensions" },
+      wake
+    })
+  const passive = request("GET", "passive")
+  await tick()
+  reply(port, port.messages.at(-1), false)
+  assert.equal((await passive).kind, "not_running")
+  const read = request("GET", "user")
+  const write = request("POST", "user")
+  await tick()
+  for (const ping of port.messages.slice(-2)) reply(port, ping, false)
+  await tick()
+  assert.equal(port.messages.filter((m) => m.method === "wakeup").length, 1)
+  assert.equal(port.messages.filter((m) => m.method === "forward").length, 0)
+  reply(port, port.messages.at(-1))
+  await tick()
+  reply(port, port.messages.at(-1), { code: 0, data: { version: "test" } })
+  await tick()
+  const queries = port.messages.filter(
+    (m) => m.params?.path === "/api/v1/extensions"
+  )
+  assert.equal(queries.length, 2)
+  reply(
+    port,
+    queries.find((m) => m.params.method === "GET"),
+    { code: 2001, msg: "missing" }
+  )
+  assert.equal((await read).value.code, 2001)
+  port.onDisconnect.emit()
+  assert.equal((await write).kind, "outcome_unknown")
+  assert.equal(h.ports.length, 1)
+})

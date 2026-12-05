@@ -1,4 +1,19 @@
 {
+  "native_tasks": {
+    "message": "Gopeed görevleri"
+  },
+  "native_start": {
+    "message": "Gopeed’i başlat"
+  },
+  "native_install": {
+    "message": "Uzantıyı yükle"
+  },
+  "native_legacy": {
+    "message": "Görevleri yönetmek için Gopeed’i güncelleyin."
+  },
+  "native_unknown": {
+    "message": "Sonuç bilinmiyor. Yüklü uzantıları kontrol edin."
+  },
   "settings": {
     "message": "Ayarlar"
   },
@@ -39,7 +54,7 @@
     "message": "Otomatik başlatma"
   },
   "auto_wakeup_desc": {
-    "message": "İndirici çalışmıyorsa otomatik olarak aç ve indirmeyi başlat"
+    "message": "İndirmeler ve kullanıcı işlemleri için Gopeed’i otomatik başlat."
   },
   "domain_filter": {
     "message": "Alan adı filtresi"

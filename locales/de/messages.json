@@ -1,4 +1,19 @@
 {
+  "native_tasks": {
+    "message": "Gopeed-Aufgaben"
+  },
+  "native_start": {
+    "message": "Gopeed starten"
+  },
+  "native_install": {
+    "message": "Erweiterung installieren"
+  },
+  "native_legacy": {
+    "message": "Aktualisiere Gopeed zur Aufgabenverwaltung."
+  },
+  "native_unknown": {
+    "message": "Ergebnis unbekannt. Prüfe die installierten Erweiterungen."
+  },
   "settings": {
     "message": "Einstellungen"
   },
@@ -39,7 +54,7 @@
     "message": "Automatisches Aktivieren"
   },
   "auto_wakeup_desc": {
-    "message": "Downloader automatisch öffnen und Download starten, wenn er nicht ausgeführt wird"
+    "message": "Gopeed für Downloads und Benutzeraktionen automatisch starten."
   },
   "domain_filter": {
     "message": "Domain-Filter"

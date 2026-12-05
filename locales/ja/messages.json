@@ -1,4 +1,19 @@
 {
+  "native_tasks": {
+    "message": "Gopeed タスク"
+  },
+  "native_start": {
+    "message": "Gopeed を起動"
+  },
+  "native_install": {
+    "message": "拡張機能をインストール"
+  },
+  "native_legacy": {
+    "message": "タスクを管理するには Gopeed を更新してください。"
+  },
+  "native_unknown": {
+    "message": "結果が不明です。インストール済みの拡張機能を確認してください。"
+  },
   "settings": {
     "message": "設定"
   },
@@ -39,7 +54,7 @@
     "message": "自動起動"
   },
   "auto_wakeup_desc": {
-    "message": "ダウンローダーが起動していない場合、自動で開いてダウンロードを開始します"
+    "message": "ダウンロード時や手動操作時に Gopeed を自動起動します。"
   },
   "domain_filter": {
     "message": "ドメインフィルター"

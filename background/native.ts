@@ -1,0 +1,279 @@
+export interface HostRequest {
+  method: string
+  meta?: Record<string, unknown>
+  params?: unknown
+}
+
+export interface HostResponse<T = unknown> {
+  _id?: string
+  code: number
+  message?: string
+  data?: T
+}
+
+export class NativeFailure extends Error {
+  constructor(
+    message: string,
+    readonly sent = false
+  ) {
+    super(message)
+  }
+}
+
+interface Pending {
+  resolve: (response: HostResponse) => void
+  reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+  chunks?: Map<number, Uint8Array>
+  total?: number
+  bytes: number
+}
+
+const MAX_BYTES = 64 * 1024 * 1024
+const CHUNK_BYTES = 512 * 1024
+type Mode = "legacy" | "v2"
+
+export class NativeSession {
+  private pending = new Map<string, Pending>()
+  private queue: Promise<unknown> = Promise.resolve()
+  private closed = false
+  private buffered = 0
+  private helloId?: string
+  private chunks = false
+  private waking?: Promise<void>
+  readonly ready: Promise<Mode>
+
+  constructor(
+    private port: chrome.runtime.Port,
+    legacy: boolean,
+    private onClose: () => void
+  ) {
+    port.onMessage.addListener(this.receive)
+    port.onDisconnect.addListener(() => {
+      this.close(
+        chrome.runtime.lastError?.message || "Native host disconnected"
+      )
+    })
+    this.ready = legacy ? Promise.resolve("legacy") : this.negotiate()
+  }
+
+  private async negotiate(): Promise<Mode> {
+    this.helloId = crypto.randomUUID()
+    const reply = await this.send(
+      this.helloId,
+      {
+        method: "hello",
+        params: { protocolVersion: 2, capabilities: ["chunkedResponse"] }
+      },
+      3000
+    )
+    if (
+      !reply._id &&
+      reply.code === 1 &&
+      reply.message === "Unknown method: hello"
+    )
+      return "legacy"
+    const data = reply.data as {
+      protocolVersion?: number
+      forward?: boolean
+      capabilities?: string[]
+    }
+    if (
+      reply._id !== this.helloId ||
+      reply.code !== 0 ||
+      data?.protocolVersion !== 2 ||
+      data.forward !== true
+    )
+      throw new NativeFailure("Incompatible native handshake")
+    this.chunks = data.capabilities?.includes("chunkedResponse") === true
+    return "v2"
+  }
+
+  async request<T>(message: HostRequest): Promise<HostResponse<T>> {
+    const mode = await this.ready
+    if (mode === "v2")
+      return this.send(
+        crypto.randomUUID(),
+        message,
+        message.method === "forward" ? 65000 : 30000
+      ) as Promise<HostResponse<T>>
+    if (message.method !== "ping" && message.method !== "create")
+      throw new NativeFailure("Legacy download mode")
+    const next = this.queue.then(async () => {
+      // Only an operation still waiting in the legacy queue can move to a new port.
+      if (this.closed) return (await nativeConnection()).request(message)
+      return this.send("", message, 30000)
+    })
+    this.queue = next.catch(() => {})
+    return next as Promise<HostResponse<T>>
+  }
+
+  wake(): Promise<void> {
+    if (!this.waking)
+      this.waking = this.request({ method: "wakeup", meta: { silent: true } })
+        .then((reply) => {
+          if (reply.code !== 0)
+            throw new NativeFailure(reply.message || "Gopeed failed to start")
+        })
+        .finally(() => {
+          this.waking = undefined
+        })
+    return this.waking
+  }
+
+  private send(
+    id: string,
+    request: HostRequest,
+    timeout: number
+  ): Promise<HostResponse> {
+    if (this.closed)
+      return Promise.reject(new NativeFailure("Native host disconnected"))
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.finish(
+          id,
+          new NativeFailure("Native host response timed out", true)
+        )
+        if (!id) this.disconnect()
+      }, timeout)
+      this.pending.set(id, { resolve, reject, timer, bytes: 0 })
+      try {
+        this.port.postMessage(id ? { ...request, _id: id } : request)
+      } catch (error) {
+        this.finish(id, new NativeFailure(String(error)))
+      }
+    })
+  }
+
+  private receive = (frame: any) => {
+    // The handshake is the only request in flight until negotiation completes.
+    const id = this.pending.has(this.helloId) ? this.helloId : frame?._id ?? ""
+    const pending = this.pending.get(id)
+    if (!pending) return
+    try {
+      if (pending.chunks && frame?.type !== "chunk")
+        throw new Error("Incomplete native response")
+      if (frame?.type === "chunk") {
+        if (
+          !this.chunks ||
+          !Number.isInteger(frame.total) ||
+          frame.total < 1 ||
+          frame.total > MAX_BYTES / CHUNK_BYTES ||
+          !Number.isInteger(frame.seq) ||
+          frame.seq < 0 ||
+          frame.seq >= frame.total ||
+          typeof frame.data !== "string" ||
+          frame.data.length > 4 * Math.ceil(CHUNK_BYTES / 3) ||
+          (pending.total !== undefined && pending.total !== frame.total)
+        )
+          throw new Error("Invalid native chunk")
+        pending.total = frame.total
+        pending.chunks ??= new Map()
+        if (pending.chunks.has(frame.seq)) return
+        const bytes = Uint8Array.from(atob(frame.data), (c) => c.charCodeAt(0))
+        if (
+          bytes.length > CHUNK_BYTES ||
+          this.buffered + bytes.length > MAX_BYTES
+        )
+          throw new Error("Native response too large")
+        pending.chunks.set(frame.seq, bytes)
+        pending.bytes += bytes.length
+        this.buffered += bytes.length
+        if (pending.chunks.size !== pending.total) return
+        const body = new Uint8Array(pending.bytes)
+        let offset = 0
+        for (let i = 0; i < pending.total; i++) {
+          const part = pending.chunks.get(i)!
+          body.set(part, offset)
+          offset += part.length
+        }
+        frame = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(body)
+        )
+        if (frame._id !== id) throw new Error("Mismatched native response")
+      }
+      if (!Number.isInteger(frame?.code))
+        throw new Error("Invalid native response")
+      this.finish(id, undefined, frame)
+    } catch (error) {
+      this.finish(id, new NativeFailure(String(error), true))
+    }
+  }
+
+  private finish(id: string, error?: Error, reply?: HostResponse) {
+    const pending = this.pending.get(id)
+    if (!pending) return
+    this.pending.delete(id)
+    this.buffered -= pending.bytes
+    clearTimeout(pending.timer)
+    if (error) pending.reject(error)
+    else pending.resolve(reply!)
+  }
+
+  private close(reason: string) {
+    if (this.closed) return
+    this.closed = true
+    this.onClose()
+    this.port.onMessage.removeListener(this.receive)
+    for (const id of this.pending.keys())
+      this.finish(id, new NativeFailure(reason, true))
+  }
+
+  disconnect() {
+    this.close("Native host disconnected")
+    this.port.disconnect()
+  }
+}
+
+let current: NativeSession | undefined
+let connecting: Promise<NativeSession> | undefined
+function open(legacy: boolean) {
+  const port = chrome.runtime.connectNative("com.gopeed.gopeed")
+  const session = new NativeSession(port, legacy, () => {
+    if (current === session) current = undefined
+  })
+  current = session
+  return session
+}
+
+export function hasNativePort() {
+  return !!current
+}
+
+export function nativeConnection(): Promise<NativeSession> {
+  if (connecting) return connecting
+  if (current) return Promise.resolve(current)
+  connecting = (async () => {
+    const session = open(false)
+    try {
+      await session.ready
+      return session
+    } catch (error) {
+      if (current !== session) throw error
+      current = undefined
+      session.disconnect()
+      // An inconclusive hello must never consume the next untagged reply.
+      const legacy = open(true)
+      try {
+        const ping = await legacy.request<boolean>({ method: "ping" })
+        if (
+          ping._id !== undefined ||
+          (ping.code === 0 && typeof ping.data !== "boolean")
+        )
+          throw new NativeFailure("Invalid legacy ping response")
+        return legacy
+      } catch (failure) {
+        if (current === legacy) current = undefined
+        legacy.disconnect()
+        throw failure
+      }
+    }
+  })().finally(() => {
+    connecting = undefined
+  })
+  return connecting
+}
+
+export async function connectNativeAndPost<T>(message: HostRequest) {
+  return (await nativeConnection()).request<T>(message)
+}
