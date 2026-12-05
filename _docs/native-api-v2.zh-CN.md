@@ -6,7 +6,7 @@
 
 扩展业务代码使用同一个 `@gopeed/rest` Client 访问支持 v2 的本机 Gopeed 或已配置的远程 Gopeed。任务列表返回 `Task[]`，进度沿用 Gopeed 的任务模型，安装 Gopeed 扩展返回其 identity。对于所有无请求 ID 的本地 Host，新扩展只兼容原有的运行检测和下载接管。
 
-本方案按目标 Gopeed 版本提供的 `/api/v1/*` JSON 请求与响应验收。文件下载、事件流及 Web 登录有各自的传输和认证语义，若需要纳入，应分别设计。首版进度可在任务页面可见期间轮询，合并重叠的刷新，关闭页面时停止。
+v2 首发有两项已定要求。第一，目标版本 Gopeed 核心注册的全部 REST API 都可调用，逐项对照路由表中的 HTTP 方法和路径验收。已有 SDK 具名方法直接复用，尚无具名方法的端点通过 `request<T>()` 调用。第二，新版扩展和 Host 都必须实现大响应分片。完整 API 响应超过 Native Messaging 的单帧上限时，由后台重组后一次性交给调用方。首版进度可在任务页面可见期间轮询，合并重叠的刷新，关闭页面时停止。
 
 ## 已有实现
 
@@ -59,6 +59,19 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 ```
 
 外层 `code/message` 表示 Host 是否完成转发。内层 `code/msg/data` 是 Gopeed 的原始结果。例如收到外层 0、内层 2001 时，`client.getTask(id)` 应抛出保留 2001 的 `ApiError`。断线和超时由 transport 单独报告。传参使用 JSON，重复查询参数保留为数组或已编码的查询串。仅历史 `create` 沿用已有 base64 格式。
+
+### 待确认的错误处理
+
+建议沿用 SDK 现有的 Promise 调用方式。成功时返回业务数据，失败时抛出异常。页面可直接展示 `error.message`，需要采取不同动作时再读取 `kind`。HTTP 与本地 v2 使用相同的约定。
+
+| 场景 | 建议给调用方的结果 | 页面如何处理 |
+| --- | --- | --- |
+| Gopeed 明确返回错误，例如任务不存在 | `kind: "api"`，沿用 `ApiError` 的原始 `code/msg`，此例为 2001 | 展示具体原因或刷新列表 |
+| 旧 Host 只支持下载接管，页面调用任务列表 | `kind: "unsupported"`，请求在适配器处结束 | 提示升级 Gopeed |
+| 连接失败导致请求未发出，或读取列表时超时、断线 | `kind: "transport"`，附上连接或超时原因 | 恢复连接后可再次查询 |
+| 创建任务或安装扩展已经发出，在拿到明确结果前超时、断线或丢失完整应答 | `kind: "outcome_unknown"`，保留底层原因 | 提示“结果待确认”。恢复连接后查询任务或已安装扩展，避免重复提交 |
+
+适配器依据实际发送阶段判断写入结果。发送前已知连接失败归入通信错误，收到 Gopeed 的明确拒绝归入 API 错误。业务代码只需一次 `try/catch`。
 
 每个 Port 使用一个监听器和一张 `Map<id, pending>`。先登记再发送，收到终态响应即移除并结算。超时清理单项，断线或后台重启时结束该连接上所有在途调用，下次使用新 Port 重新协商。忽略旧 Port、重复或迟到的回包。列表刷新可以重新读取。创建、删除、安装等操作发出后若失联，向 UI 报告“结果未知”，先查询实际状态，避免重复执行。请求 ID 只关联回复，幂等需要服务端另行支持。
 
@@ -118,7 +131,7 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 
 Chrome 的 Native Messaging 对 Host 发往扩展的每条消息设有 1 MiB 上限。已解析任务的文件列表随 `GET /api/v1/tasks` 一起返回，位于 `task.meta.res.files`。一个多文件 BT 任务就可能使这次响应超限。可见页面刷新单个任务的进度时优先使用状态接口。[任务列表接口](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/pkg/api/service.go#L293-L295) · [文件列表定义](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/pkg/base/model.go#L95-L105)
 
-建议让 Host 执行一次 API 调用，将完整应答（含 `id/code/data` 或 `id/code/message`）序列化成 UTF-8 JSON。能放进一条 Native 消息就原样发送。超限时使用同一个请求 ID 连续发送分片，每片的 `seq` 从 0 起算，`total` 是该响应的总片数，`data` 是这段原始字节各自的 base64 编码。分片规则适用于所有转发的 JSON 响应。
+v2 首发的新版扩展和 Host 在握手时都声明 `chunkedResponse`。Host 执行一次 API 调用，将完整应答（含 `id/code/data` 或 `id/code/message`）序列化成 UTF-8 JSON。能放进一条 Native 消息就原样发送。超限时使用同一个请求 ID 连续发送分片，每片的 `seq` 从 0 起算，`total` 是该响应的总片数，`data` 是这段原始字节各自的 base64 编码。分片规则适用于所有转发的 JSON 响应。
 
 例如 `getTasks()` 的请求 ID 是 `r42`，完整应答为 1.2 MiB。按每片最多 512 KiB 原始字节划分，依次发送以下三帧。表中省略了 `data` 内容。
 
@@ -142,6 +155,7 @@ Flutter RPC 的 `readJSON` 当前用 `String.fromCharCodes(content)` 构造字�
 
 | 验收场景 | 预期结果 |
 | --- | --- |
+| 对照目标版本的核心 API 路由表，以 HTTP 和本地 v2 调用每一项 | 每个方法和路径都可通过具名方法或通用入口访问，查询参数、请求体、业务数据与错误码一致。 |
 | 旧扩展连接新版桌面，桌面已启动和未启动各测一次 | 使用原有唤起设置，静默创建只建一个任务，需要确认时只打开一次创建流程。Host 只回一个无 ID 应答。 |
 | 新扩展连接 v1.8.3、v1.9.0 和 v2.0.0 | 三者均只开放原有下载接管。即使 Host 实现了 `forward`，调用 `getTasks()`、`installExtension()` 或通用 `request<T>()` 也只得到功能不可用错误。检查 Port 记录，含能力探测在内的 `forward` 消息数为零。 |
 | 业务端并发发起查询，握手返回有效结果、未知方法、错误 ID 或超时分别测一次 | 同一连接只协商一次。v2 握手成功且支持转发时，按 ID 完成排队的 API 调用。进入旧模式时，所有等待的 SDK 调用都收到功能不可用错误，随后的 `ping/create` 可继续工作。 |
