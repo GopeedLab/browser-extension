@@ -104,9 +104,30 @@ JS 函数保存在注册它的扩展上下文。扩展页面通过扩展内部 P
    ```dart
    final requestId = meta['_id'] as String?;
    final wantsEvents = meta['events'] == true;
+
+   // 已进入打开确认面板的分支。普通面板默认隐藏“返回浏览器下载”。
+   if (!wantsEvents || requestId == null) {
+     await AppRouter.openCreateTask(createTask: task, requestId: requestId);
+     return;
+   }
+
+   final events = panelEvents.register(requestId);
+   try {
+     await AppRouter.openCreateTask(
+       createTask: task,
+       requestId: requestId,
+       canReturnToBrowser: true,
+     );
+     await writeHandoffAck(ctx.response);
+     await for (final event in events.stream) {
+       await writeEvent(ctx.response, event);
+     }
+   } finally {
+     panelEvents.unregister(requestId);
+   }
    ```
 
-   主窗口将两种调用的 `requestId` 都传给面板。仅当 `wantsEvents` 为真且能打开确认面板时，才在打开面板前登记该 ID 对应的 IPC 响应流。省略回调时，Flutter 接手后结束这次 IPC 请求。
+   这是浏览器可重新下载该文件时的拟议处理。普通分支返回后，Host 收到常规 IPC 应答，回复一次接管结果。有回调的分支在打开面板前登记事件流，`writeHandoffAck` 将接管应答写到原 IPC 连接并立即刷新。`writeEvent` 在同一连接上写入并刷新后续事件，直到面板交互结束。
 2. 为 `AppWindowPayload.createTask` 增加可选的 `requestId`，值原样取自 `_id`，与 `createTask` 并列。桌面子窗口通过已有的 `WindowConfiguration.arguments` 拿到序列化的 payload，应用内的 `/create` 通过 GoRouter 的 `extra` 取得同一份数据。`AppWindowContent.build` 将它传给 `CreateTaskWindowPage`。旧协议调用和手动创建可省略此字段。面板提供“返回浏览器下载”操作的依据是该次调用已接通事件流。
 3. 在已打开的 `/create` 页面复用表单时，现有流程通过 `pendingCreateTaskProvider` 只替换任务。该分支也需一起传递任务和 `requestId`。表单替换时，先结束上一次交互，再绑定新参数。若新任务来自手动操作，其 `requestId` 为空，避免按钮把操作送给上一次下载。
 4. 用户点击“返回浏览器下载”时，面板通过 `AppCapabilities` 拟新增的类型化窗口 RPC 报告自己的 `requestId` 和 `returnToBrowser`。主窗口找到登记的响应流，写入事件。Host 通过原 Native Port 发出 `{"_id":"r1","type":"event","event":"returnToBrowser"}`，扩展按该 ID 分派给已登记的回调。
