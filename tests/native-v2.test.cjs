@@ -216,16 +216,69 @@ test("an expired download waiting for the v2 handshake is never sent", async () 
   assert.equal((await ping).data, true)
 })
 
-test("a mismatched handshake isolates the legacy port and a legacy timeout permits reconnection", async () => {
+test("a cold v2 host can finish hello after the old three-second deadline", async () => {
   const h = fixture()
   const connecting = h.native.nativeConnection()
-  const probe = h.ports[0]
-  reply(probe, { _id: "wrong" }, v2)
+  const port = h.ports[0]
+  for (const [expire, delay] of h.timers) {
+    if (delay <= 4200) expire()
+  }
   await tick()
-  assert.equal(probe.closed, true)
-  const legacy = h.ports[1]
-  assert.equal(legacy.messages[0].method, "ping")
-  reply(legacy, {}, false)
+  assert.equal(h.ports.length, 1)
+  assert.equal(port.closed, undefined)
+  reply(port, port.messages[0], v2)
+  assert.equal(await (await connecting).ready, "v2")
+  assert.deepEqual(
+    port.messages.map(({ method }) => method),
+    ["hello"]
+  )
+})
+
+test("failed negotiation never selects legacy and the next connection starts with a fresh hello", async () => {
+  for (const failure of [
+    "timeout",
+    "disconnect",
+    "wrong id",
+    "wrong version",
+    "untagged ping",
+    "empty id"
+  ]) {
+    const h = fixture()
+    const connecting = h.native.nativeConnection()
+    const probe = h.ports[0]
+    if (failure === "timeout") [...h.timers.keys()][0]()
+    if (failure === "disconnect") probe.onDisconnect.emit()
+    if (failure === "wrong id") reply(probe, { _id: "wrong" }, v2)
+    if (failure === "wrong version")
+      reply(probe, probe.messages[0], { protocolVersion: 3 })
+    if (failure === "untagged ping") reply(probe, {}, true)
+    if (failure === "empty id")
+      probe.onMessage.emit({
+        _id: "",
+        code: 1,
+        message: "Unknown method: hello"
+      })
+
+    await assert.rejects(connecting)
+    assert.equal(h.native.hasNativePort(), false)
+    assert.equal(h.ports.length, 1)
+    const reconnect = h.native.nativeConnection()
+    assert.equal(h.native.nativeConnection(), reconnect)
+    const fresh = h.ports[1]
+    assert.equal(fresh.messages[0].method, "hello")
+    assert.notEqual(fresh.messages[0]._id, probe.messages[0]._id)
+    reply(probe, probe.messages[0], v2)
+    reply(fresh, fresh.messages[0], v2)
+    assert.equal(await (await reconnect).ready, "v2")
+    assert.equal(h.timers.size, 0)
+  }
+})
+
+test("an explicit legacy hello reply keeps the serial queue and a timeout permits renegotiation", async () => {
+  const h = fixture()
+  const connecting = h.native.nativeConnection()
+  const legacy = h.ports[0]
+  legacy.onMessage.emit({ code: 1, message: "Unknown method: hello" })
   const session = await connecting
   assert.equal(await session.ready, "legacy")
   await assert.rejects(session.request({ method: "forward" }))
@@ -235,7 +288,7 @@ test("a mismatched handshake isolates the legacy port and a legacy timeout permi
   timeout()
   await assert.rejects(create, /timed out/)
   const reconnect = h.native.nativeConnection()
-  const fresh = h.ports[2]
+  const fresh = h.ports[1]
   legacy.onMessage.emit({ code: 0 })
   reply(fresh, fresh.messages[0], v2)
   assert.equal(await (await reconnect).ready, "v2")

@@ -56,7 +56,6 @@ export class NativeSession {
 
   constructor(
     private port: chrome.runtime.Port,
-    legacy: boolean,
     private onClose: () => void
   ) {
     port.onMessage.addListener(this.receive)
@@ -65,7 +64,7 @@ export class NativeSession {
         chrome.runtime.lastError?.message || "Native host disconnected"
       )
     })
-    this.ready = legacy ? Promise.resolve("legacy") : this.negotiate()
+    this.ready = this.negotiate()
   }
 
   private async negotiate(): Promise<Mode> {
@@ -76,10 +75,11 @@ export class NativeSession {
         method: "hello",
         params: { protocolVersion: 2 }
       },
-      3000
+      // connectNative also starts the host process on a cold browser profile.
+      30000
     )
     if (
-      !reply._id &&
+      reply._id === undefined &&
       reply.code === 1 &&
       reply.message === "Unknown method: hello"
     )
@@ -316,6 +316,7 @@ export class NativeSession {
   }
 
   disconnect() {
+    if (this.closed) return
     this.close("Native host disconnected")
     this.port.disconnect()
   }
@@ -323,9 +324,9 @@ export class NativeSession {
 
 let current: NativeSession | undefined
 let connecting: Promise<NativeSession> | undefined
-function open(legacy: boolean) {
+function open() {
   const port = chrome.runtime.connectNative("com.gopeed.gopeed")
-  const session = new NativeSession(port, legacy, () => {
+  const session = new NativeSession(port, () => {
     if (current === session) current = undefined
   })
   current = session
@@ -340,29 +341,15 @@ export function nativeConnection(): Promise<NativeSession> {
   if (connecting) return connecting
   if (current) return Promise.resolve(current)
   connecting = (async () => {
-    const session = open(false)
+    const session = open()
     try {
       await session.ready
       return session
     } catch (error) {
-      if (current !== session) throw error
-      current = undefined
+      // Both host generations accept an untagged ping. A fresh port must
+      // start with hello even when the previous negotiation failed.
       session.disconnect()
-      // An inconclusive hello must never consume the next untagged reply.
-      const legacy = open(true)
-      try {
-        const ping = await legacy.request<boolean>({ method: "ping" })
-        if (
-          ping._id !== undefined ||
-          (ping.code === 0 && typeof ping.data !== "boolean")
-        )
-          throw new NativeFailure("Invalid legacy ping response")
-        return legacy
-      } catch (failure) {
-        if (current === legacy) current = undefined
-        legacy.disconnect()
-        throw failure
-      }
+      throw error
     }
   })().finally(() => {
     connecting = undefined
