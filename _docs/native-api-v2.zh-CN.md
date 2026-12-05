@@ -94,11 +94,11 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 
 外层 `code/message` 表示 Host 是否完成转发。内层 `code/msg/data` 是 Gopeed 的原始结果。例如收到外层 0、内层 2001 时，`client.getTask(id)` 应抛出保留 2001 的 `ApiError`。断线和超时由 transport 单独报告。传参使用 JSON，重复查询参数保留为数组或已编码的查询串。仅历史 `create` 沿用已有 base64 格式。
 
-### 待确认的错误处理
+### 错误处理
 
-建议沿用 SDK 现有的 Promise 调用方式。成功时返回业务数据，失败时抛出异常。页面可直接展示 `error.message`，需要采取不同动作时再读取 `kind`。HTTP 与本地 v2 使用相同的约定。
+沿用 SDK 的 Promise 调用方式。成功时返回业务数据，失败时抛出异常。页面可直接展示 `error.message`，需要采取不同动作时再读取 `kind`。HTTP 与本地 v2 使用相同的约定。
 
-| 场景 | 建议给调用方的结果 | 页面如何处理 |
+| 场景 | 调用方收到的结果 | 页面如何处理 |
 | --- | --- | --- |
 | Gopeed 明确返回错误，例如任务不存在 | `kind: "api"`，沿用 `ApiError` 的原始 `code/msg`，此例为 2001 | 展示具体原因或刷新列表 |
 | 连接失败导致请求未发出，或读取列表时超时、断线 | `kind: "transport"`，附上连接或超时原因 | 恢复连接后可再次查询 |
@@ -200,6 +200,8 @@ Flutter RPC 的 `readJSON` 当前用 `String.fromCharCodes(content)` 构造字�
 | 升级时保留旧 Port、重启桌面、回退 Host 或连接旧桌面 IPC | 新 Port 重新探测。区分 Host 可连、桌面未启动、IPC 无转发路由、业务端点缺失。任一端先发布都保留可用下载路径。 |
 
 SDK 传输改造和小响应透传的工作量较低。主要联调成本在 Host 混合版本、无 ID 超时恢复、大消息以及后台重启。扩展管理和任务列表界面可独立排期。
+
+扩展通过 TypeScript 复用 `@gopeed/types` 的数据模型。运行时由 `@gopeed/rest` 的 `Client` 生成方法和路径、解包 Gopeed 应答。扩展适配器负责本地握手、ID 和分片，以及选择本机或远程服务。[扩展实现](https://github.com/GopeedLab/browser-extension/pull/122) · [桌面实现](https://github.com/GopeedLab/gopeed/pull/1748) · [SDK 实现](https://github.com/GopeedLab/gopeed-js/pull/5)
 
 ## 实现依据
 
