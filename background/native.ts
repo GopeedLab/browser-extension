@@ -99,7 +99,7 @@ export class NativeSession {
         signal
       ) as Promise<HostResponse<T>>
     }
-    if (message.method !== "ping" && message.method !== "create")
+    if (!["ping", "create", "wakeup"].includes(message.method))
       throw new NativeFailure("Legacy download mode")
     const next = this.queue.then(async () => {
       // Only an operation still waiting in the legacy queue can move to a new port.
@@ -140,9 +140,13 @@ export class NativeSession {
       throw new NativeFailure(result.message || "Native create failed", true)
   }
 
-  wake(): Promise<void> {
+  wake(beforeSend?: () => Promise<void>): Promise<void> {
     if (!this.waking)
-      this.waking = this.request({ method: "wakeup", meta: { silent: true } })
+      this.waking = this.request(
+        { method: "wakeup", meta: { silent: true } },
+        undefined,
+        beforeSend
+      )
         .then((reply) => {
           if (reply.code !== 0)
             throw new NativeFailure(reply.message || "Gopeed failed to start")

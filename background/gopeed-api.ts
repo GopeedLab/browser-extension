@@ -114,12 +114,19 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
         )
       const { session } = selected
       if (command.action === "wake") {
-        if ((await session.ready) !== "v2")
-          throw new ConnectionError(
-            "upgrade_required",
-            "Upgrade Gopeed to use the wake command"
+        try {
+          await session.wake(checkTarget)
+        } catch (error) {
+          if (
+            error instanceof NativeFailure &&
+            error.message === "Unknown method: wakeup"
           )
-        await session.wake()
+            throw new ConnectionError(
+              "upgrade_required",
+              "Upgrade Gopeed to use standalone wakeup"
+            )
+          throw error
+        }
       } else {
         if (typeof command.task?.req?.url !== "string" || !command.task.req.url)
           throw new ConnectionError("transport", "A download URL is required")
@@ -162,7 +169,7 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
     if (!(await isRunning(session))) {
       if (!(wake === "always" || (wake === "if-enabled" && config.autoWakeup)))
         throw new ConnectionError("not_running", "Gopeed is not running")
-      await session.wake()
+      await session.wake(checkTarget)
     }
     if (!(await supportsDesktopForward(session)))
       throw new ConnectionError("upgrade_required", "Upgrade or restart Gopeed")

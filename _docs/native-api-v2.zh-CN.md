@@ -4,7 +4,7 @@
 
 ## 目标与范围
 
-扩展业务代码使用同一个 `@gopeed/rest` Client 访问支持 v2 的本机 Gopeed 或已配置的远程 Gopeed。任务列表返回 `Task[]`，进度沿用 Gopeed 的任务模型，安装 Gopeed 扩展返回其 identity。对于所有无请求 ID 的本地 Host，新扩展只兼容原有的运行检测和下载接管。
+扩展业务代码使用同一个 `@gopeed/rest` Client 访问支持 v2 的本机 Gopeed 或已配置的远程 Gopeed。任务列表返回 `Task[]`，进度沿用 Gopeed 的任务模型，安装 Gopeed 扩展返回其 identity。对于所有无请求 ID 的本地 Host，扩展继续支持运行检测、下载接管以及 Host 已提供的单独唤醒。
 
 v2 首发有两项已定要求。第一，目标版本 Gopeed 核心注册的全部 REST API 都可调用，逐项对照路由表中的 HTTP 方法和路径验收。已有 SDK 具名方法直接复用，尚无具名方法的端点通过 `request<T>()` 调用。第二，新版扩展和 Host 都必须实现大响应分片。完整 API 响应超过 Native Messaging 的单帧上限时，由后台重组后一次性交给调用方。后续任务页可在可见期间轮询进度，关闭页面时停止。
 
@@ -32,7 +32,7 @@ const id = await client.api.createTask(task)
 await client.app.openCreateTask(task)
 ```
 
-`client.api` 是配置好 transport 的 SDK Client，REST 调用可使用本地 v2 或已配置的远程服务。`client.app` 操作本机 Gopeed 应用。`openCreateTask` 复用专用 `create`，由应用按需启动并接手确认流程，返回 `Promise<void>`。新旧 Host 均可接收该命令。显式唤醒 `client.app.wake()` 使用 v2 的 `wakeup`。当前远程 HTTP 目标上的应用操作返回 `unsupported`。
+`client.api` 是配置好 transport 的 SDK Client，REST 调用可使用本地 v2 或已配置的远程服务。`client.app` 操作本机 Gopeed 应用。`openCreateTask` 复用专用 `create`，由应用按需启动并接手确认流程，返回 `Promise<void>`。新旧 Host 均可接收该命令。显式唤醒 `client.app.wake()` 使用 Host 的 `wakeup` 命令。v1.9.0 起的旧 Host 串行返回无 ID 应答，v2 按 ID 匹配。早期 Host 回报未知命令时，适配器返回 `upgrade_required`。当前远程 HTTP 目标上的应用操作返回 `unsupported`。
 
 transport 接收 HTTP method、相对 API 路径、保留重复键的查询串、可选 JSON body，交回完整的 `Result<T>`，并可附带传输层实际拿到的 HTTP 状态。HTTP 和 Native 共用一处业务错误解析，保留原始 `code/msg`，修正当前 SDK 的兜底 catch 把业务错误统一改写为 1000 的行为。现有桌面内层调用会丢弃 HTTP 状态，因此协议只保证 Gopeed 业务结果和错误码。
 
@@ -48,7 +48,7 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 | --- | --- |
 | 用户选择了远程服务 | 使用该目标的 HTTP transport 和 token。 |
 | 本地 Host 的 `hello` 成功，回显本次握手 ID，协议版本为 2 | SDK 请求带 ID，并发走 `forward`。超出单帧上限的响应自动分片。 |
-| 本地 Port 使用旧协议，包括已有无 ID `forward` 的 Host | 只串行使用原有的 `ping/create`。页面处于仅下载模式，管理操作和轮询均未启动，发给 Host 的 `forward` 数量为零。 |
+| 本地 Port 使用旧协议，包括已有无 ID `forward` 的 Host | 串行发送 `ping/create` 和显式请求的 `wakeup`。页面处于仅下载模式，管理操作和轮询均未启动，发给 Host 的 `forward` 数量为零。 |
 
 同一 Port 共享一次握手。断线或切换目标时，后台撤销该连接的 API 能力，页面停止轮询。发送前后台仍核对当前连接，避免先前页面发起的操作被转发到新目标。已经发出的创建或安装若断线，适配器向调用方报告结果未知，避免换协议后重复提交。
 
@@ -56,7 +56,7 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 
 `nativeRequestQueue` 在上一个请求收到应答后才发送下一个。#119 的回归用例同时提交 `ping` 和 `create`，确保心跳的成功应答只完成心跳，随后桌面拒绝接管的应答能回到下载处理逻辑。[队列实现](https://github.com/GopeedLab/browser-extension/blob/0a9698a49a4888e95f7123d47f7a302b49e4da9a/background/index.ts#L124-L169) · [回归用例](https://github.com/GopeedLab/browser-extension/blob/0a9698a49a4888e95f7123d47f7a302b49e4da9a/tests/native-download.test.cjs#L336-L354)
 
-- 旧协议适配器保留这条队列。同一 Port 上的 `ping/create` 共用一个在途名额，超时后关闭 Port，隔离迟到的无 ID 应答。
+- 旧协议适配器保留这条队列。同一 Port 上的 `ping/create/wakeup` 共用一个在途名额，超时后关闭 Port，隔离迟到的无 ID 应答。
 - v2 握手成功后，带 `_id` 的请求绕过这条队列。适配器登记请求即可发送，按 `_id` 结算对应的 Promise。Host 并发执行独立操作，通过单个 writer 写出完整帧，允许后发的心跳先于耗时的安装操作完成。
 - 操作有先后依赖时由调用方等待前一步，例如桌面未运行时先等待共享的 `wakeup`，再发依赖它的 `forward`。Chrome 接管仍从下载事件开始计算 10 秒期限，握手和等待时间都计入其中。
 
@@ -86,7 +86,7 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 
 例如扩展发送 `{"_id":"w1","method":"wakeup","meta":{"silent":true}}`，Host 在桌面 IPC 就绪后回复 `{"_id":"w1","code":0}`。随后的 API 请求使用新的 `_id`。
 
-同一连接上同时到达的用户操作共用一次唤醒，分别等待它完成。唤醒超时或失败时提示启动失败，业务请求尚未发出。成功后再核对目标、Port 和操作是否仍有效，每个有效操作只发一次。旧协议继续走下载接管的 `create`，远程目标走自身的 HTTP 连接。
+同一连接上同时到达的用户操作共用一次唤醒，分别等待它完成。唤醒超时或失败时提示启动失败，业务请求尚未发出。成功后再核对目标、Port 和操作是否仍有效，每个有效操作只发一次。旧协议串行处理下载接管的 `create` 和显式唤醒的 `wakeup`，远程目标走自身的 HTTP 连接。
 
 ## Native Messaging v2
 
@@ -153,14 +153,14 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 | --- | --- | --- |
 | v1.6.8–v1.8.1，`ping/create` 通过进程探测和 URL scheme 接管下载 | 使用历史下载接管和桌面打开流程。 | 使用同一下载流程。连接能力返回 `legacy`，远程服务按其自身能力工作。 |
 | v1.8.2–v1.8.3，`ping/create` 已走桌面 IPC | 下载接管沿用这个版本的静默或确认设置。 | 回退到仅下载模式，继续使用 `ping/create` 和 `meta.silent`。 |
-| 从 v1.9.0 引入无 ID 的 `forward`，包括已发布的 v2.0.0 | 继续使用无 ID 的下载命令。 | 同样回退到仅下载模式。新扩展只使用 `ping/create`，连接能力返回 `legacy`。 |
+| 从 v1.9.0 引入无 ID 的 `forward`，包括已发布的 v2.0.0 | 继续使用无 ID 的下载命令。 | 同样回退到仅下载模式。新扩展通过 `ping/create` 接管下载，显式唤醒发送无 ID 的 `wakeup`，连接能力返回 `legacy`。 |
 | 首个随附 v2 协议 Host 的桌面版本及后续兼容版本 | Host 识别无握手的旧消息，按原顺序回单帧。旧扩展照常接管下载和调用桌面确认流程。 | 握手回显 ID 后并发调用，按 ID 收取成功或失败结果。超出单帧上限的应答按同一 ID 分片。 |
 
 源码基线见 [扩展 v1.1.5](https://github.com/GopeedLab/browser-extension/blob/v1.1.5/background/index.ts)、[Gopeed v1.6.8](https://github.com/GopeedLab/gopeed/blob/v1.6.8/cmd/host/main.go)、[v1.8.2](https://github.com/GopeedLab/gopeed/blob/v1.8.2/cmd/host/main.go)、[v1.9.0](https://github.com/GopeedLab/gopeed/blob/v1.9.0/cmd/host/main.go) 和 [v2.0.0](https://github.com/GopeedLab/gopeed/blob/v2.0.0/cmd/host/main.go)。远程模式独立走配置的 HTTP 服务，旧扩展使用已有远程功能，新扩展按服务端实际端点提供 SDK 调用。
 
 ### 探测、升级和回退
 
-- **旧 Host 返回未知方法。** 收到明确的 `Unknown method: hello` 后，在该 Port 上直接进入仅下载模式。这一判断对所有旧 Host 相同，只需使用原有的 `ping/create`。
+- **旧 Host 返回未知方法。** 收到明确的 `Unknown method: hello` 后，在该 Port 上直接进入仅下载模式。旧 Host 使用原有下载命令。只有调用方请求单独唤醒时才发送 `wakeup`。
 - **未能确认新协议。** 握手超时、回显 ID 不匹配或协议版本不兼容时，关闭探测 Port，另开一个 Port 直接发送一次无 ID 的旧式 `ping`。收到有效回复后进入仅下载模式。旧式探测也失败就报告连接问题。用户重连时可以重新协商。
 - **桌面、Host 或端点暂不可用。** Host 未安装、桌面未启动和 IPC 连接失败分别报告连接状态。单个业务端点缺失或返回业务错误，只影响这次调用。桌面未运行时按触发来源和自动唤起设置处理。
 - **桌面与 Host 更新不同步。** 桌面已更新而浏览器仍连着旧 Host 时，该 Port 只支持下载接管。重连并成功协商 v2 后，才可以用带 ID 的 `forward(GET /api/v1/info)` 验证桌面链路。若新版 Host 连到缺少 `/forward` 的旧桌面，提示升级或重启桌面，保留双方可用的下载命令。IPC 与业务 API 的“路由不存在”要分别处理。
@@ -199,7 +199,7 @@ Flutter RPC 的 `readJSON` 当前用 `String.fromCharCodes(content)` 构造字�
 | 对照目标版本的核心 API 路由表，以 HTTP 和本地 v2 调用每一项 | 每个方法和路径都可通过具名方法或通用入口访问，查询参数、请求体、业务数据与错误码一致。 |
 | 旧扩展连接新版桌面，桌面已启动和未启动各测一次 | 使用原有唤起设置，静默创建只建一个任务，需要确认时只打开一次创建流程。Host 只回一个无 ID 应答。 |
 | 新扩展连接 v1.8.3、v1.9.0 和 v2.0.0 | 三者均只开放原有下载接管。打开 popup 或设置页后，检查管理查询、进度轮询和 `forward` 消息数均为零。 |
-| 握手返回有效结果、未知方法、错误 ID 或超时分别测一次 | 同一连接只协商一次。v2 握手成功后才探测桌面转发链路。进入旧模式后只走 `ping/create`。切换目标期间上一个页面的请求也无法转发到旧 Host。 |
+| 握手返回有效结果、未知方法、错误 ID 或超时分别测一次 | 同一连接只协商一次。v2 握手成功后才探测桌面转发链路。旧模式下串行使用下载命令及显式唤醒。切换目标期间上一个页面的请求也无法转发到旧 Host。 |
 | 两代 Host 分别测试本地拦截和右键下载，组合客户端已运行或已退出、自动唤起开关和确认开关 | 走专用 `create` 完成对应的唤起、静默创建或确认流程。接管成功与失败分别断言浏览器下载的取消和回退行为。 |
 | v2 桌面已退出，分别测试用户主动打开任务页、安装扩展、后台轮询以及关闭自动唤醒 | 主动操作可依设置或显式点击启动。并发操作只启动一次，业务请求在 IPC 就绪后才发送。唤醒失败时业务请求数为零。后台轮询的唤醒次数为零。 |
 | 新扩展连接新版 Host，同时安装扩展、读取列表、发送心跳 | 慢操作与快操作各自按 ID 结算。中文、重复筛选项、空数据和内层业务错误码与同版本远程 HTTP 调用一致。 |

@@ -359,7 +359,6 @@ test("legacy app creation works independently of REST and never replays an unack
     client.api.getTasks(),
     (e) => e.kind === "upgrade_required"
   )
-  await assert.rejects(client.app.wake(), (e) => e.kind === "upgrade_required")
   const queued = client.app.openCreateTask(task)
   await tick()
   h.settings.remote = {
@@ -381,4 +380,45 @@ test("legacy app creation works independently of REST and never replays an unack
   )
   await assert.rejects(remote.app.wake(), (e) => e.kind === "unsupported")
   assert.equal(h.ports.length, 1)
+})
+
+test("explicit legacy wake shares the untagged queue and preserves the host result", async () => {
+  const h = fixture()
+  const client = h.getGopeedClient()
+  const creating = client.app.openCreateTask({
+    req: { url: "https://example.com/file" }
+  })
+  await tick()
+  const port = h.ports[0]
+  port.onMessage.emit({ code: 1, message: "Unknown method: hello" })
+  await tick()
+  const waking = Promise.all([client.app.wake(), client.app.wake()])
+  await tick()
+  assert.deepEqual(
+    port.messages.map((m) => m.method),
+    ["hello", "create"]
+  )
+  port.onMessage.emit({ code: 0 })
+  await creating
+  await tick()
+  assert.deepEqual(
+    port.messages.map((m) => m.method),
+    ["hello", "create", "wakeup"]
+  )
+  assert.equal(port.messages.at(-1)._id, undefined)
+  assert.equal(port.messages.at(-1).meta.silent, true)
+  port.onMessage.emit({ code: 0 })
+  await waking
+
+  for (const [message, kind] of [
+    ["Unknown method: wakeup", "upgrade_required"],
+    ["start gopeed failed", "transport"]
+  ]) {
+    const result = client.app.wake()
+    await tick()
+    port.onMessage.emit({ code: 1, message })
+    await assert.rejects(result, (error) => error.kind === kind)
+  }
+  assert.equal(port.messages.filter((m) => m.method === "create").length, 1)
+  assert.equal(port.messages.filter((m) => m.method === "forward").length, 0)
 })
