@@ -1,5 +1,8 @@
+import type { Server } from "~types"
+import { registerGopeedApi } from "~background/gopeed-api"
+import { connectNativeAndPost, hasNativePort, nativeConnection } from "~background/native"
 import path from "path"
-import Client from "@gopeed/rest"
+import Client from "~util/gopeed-sdk"
 import { type Request } from "@gopeed/types"
 import contentDisposition from "content-disposition"
 
@@ -102,73 +105,7 @@ function initContextMenus() {
   })
 }
 
-let connectNativePort: chrome.runtime.Port | null = null
-let nativeRequestQueue: Promise<unknown> = Promise.resolve()
-
-function connectNative(): boolean {
-  if (connectNativePort) {
-    return true
-  }
-  try {
-    connectNativePort = chrome.runtime.connectNative("com.gopeed.gopeed")
-    connectNativePort.onDisconnect.addListener(() => {
-      connectNativePort = null
-    })
-    return true
-  } catch (e) {
-    console.error(e)
-    return false
-  }
-}
-
-function connectNativeAndPost<T>(
-  message: HostRequest<any>
-): Promise<HostResponse<T>> {
-  // The native protocol has no request IDs, so only one request can be in flight.
-  const request = nativeRequestQueue.then(() => {
-    if (!connectNative()) {
-      throw new Error("Native host unavailable")
-    }
-    const port = connectNativePort
-    return new Promise<HostResponse<T>>((resolve, reject) => {
-      const cleanup = () => {
-        clearTimeout(timer)
-        port.onMessage.removeListener(onMessage)
-        port.onDisconnect.removeListener(onDisconnect)
-      }
-      const onMessage = (response: HostResponse<T>) => {
-        cleanup()
-        resolve(response)
-      }
-      const onDisconnect = () => {
-        cleanup()
-        reject(
-          new Error(
-            chrome.runtime.lastError?.message || "Native host disconnected"
-          )
-        )
-      }
-      const timer = setTimeout(() => {
-        cleanup()
-        connectNativePort = null
-        port.disconnect()
-        reject(new Error("Native host response timed out"))
-      }, 30000)
-      port.onMessage.addListener(onMessage)
-      port.onDisconnect.addListener(onDisconnect)
-      try {
-        port.postMessage(message)
-      } catch (e) {
-        cleanup()
-        reject(e)
-      }
-    })
-  })
-  nativeRequestQueue = request.catch(() => {})
-  return request
-}
-
-connectNative()
+void nativeConnection().catch(() => {})
 
 const isFirefox = process.env.PLASMO_BROWSER === "firefox"
 const storage = new Storage()
@@ -184,6 +121,8 @@ async function refreshSettings(): Promise<Settings> {
   settingsCache = settings
   return settings
 }
+
+registerGopeedApi(refreshSettings)
 
 storage.watch({
   [STORAGE_SETTINGS]: (settingsChange) => {
@@ -564,7 +503,7 @@ function handleRemoteDownload(
       await chrome.tabs.sendMessage(tabId, {
         name: "show-server-selector",
         body: {
-          servers: settings.remote.servers,
+          servers: settings.remote.servers.map(({ protocol, url }) => ({ protocol, url })),
           downloadInfo: {
             url: info.url,
             filename: info.filename
@@ -704,24 +643,12 @@ function createDownloadTask(
   }
 }
 
-interface HostRequest<T> {
-  method: string
-  meta?: Record<string, any>
-  params?: T
-}
-
-interface HostResponse<T> {
-  code: number
-  data?: T
-  message?: string
-}
-
 function handleNativeDownload(
   info: DownloadInfo,
   settings: Settings,
   isRunning: boolean
 ): Function | undefined {
-  if (!connectNativePort) {
+  if (!hasNativePort()) {
     return
   }
   if (!settings.autoWakeup && !isRunning) {

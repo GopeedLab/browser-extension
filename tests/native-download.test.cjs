@@ -56,6 +56,10 @@ function setup({
     onDisconnect: event(),
     disconnect: () => calls.push(["disconnect"]),
     postMessage(message) {
+      if (message.method === "hello") {
+        queueMicrotask(() => port.onMessage.emit({ code: 1, message: "Unknown method: hello" }))
+        return
+      }
       messages.push(message)
       if (response === "throw") throw new Error("Post failed")
       if (response === "pending") return
@@ -96,7 +100,8 @@ function setup({
   }
   let storageReads = 0
   const modules = {
-    "@gopeed/rest": class {
+    "~background/gopeed-api": { registerGopeedApi() {} },
+    "~util/gopeed-sdk": class {
       async createTask() {
         calls.push(["remote-create"])
         if (response.code !== 0) throw new Error("Remote create failed")
@@ -126,6 +131,7 @@ function setup({
   const context = {
     chrome,
     exports: {},
+    crypto: require("node:crypto").webcrypto,
     btoa,
     process: { env: { PLASMO_BROWSER: firefox ? "firefox" : "chrome" } },
     console: { log() {}, warn() {}, error() {} },
@@ -138,10 +144,13 @@ function setup({
     },
     clearTimeout: (id) => timers.delete(id)
   }
+  const nativeExports = {}
+  vm.runInNewContext(compile("background/native.ts"), { ...context, exports: nativeExports })
+  modules["~background/native"] = nativeExports
   vm.runInNewContext(
     background +
       `
-    globalThis.api = { connectNativeAndPost, initContextMenus };
+    globalThis.api = { connectNativeAndPost: require("~background/native").connectNativeAndPost, initContextMenus };
   `,
     context
   )
@@ -258,7 +267,7 @@ test("disconnects and synchronous post failures resume without notifications or 
     await h.download()
     assert.deepEqual(h.calls, [])
     assert.deepEqual(h.suggestions, [1])
-    assert.equal(h.port.onMessage.listeners.size, 0)
+    assert.equal(h.port.onMessage.listeners.size, response === "disconnect" ? 0 : 1)
     assert.equal(h.port.onDisconnect.listeners.size, 1)
     assert.equal(h.timers.size, 0)
   }

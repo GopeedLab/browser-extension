@@ -1,4 +1,19 @@
 {
+  "native_tasks": {
+    "message": "Gopeed 任務"
+  },
+  "native_start": {
+    "message": "啟動 Gopeed"
+  },
+  "native_install": {
+    "message": "安裝擴充套件"
+  },
+  "native_legacy": {
+    "message": "升級 Gopeed 即可管理任務。"
+  },
+  "native_unknown": {
+    "message": "安裝結果待確認，請先檢查已安裝的擴充套件。"
+  },
   "settings": {
     "message": "設定"
   },
@@ -39,7 +54,7 @@
     "message": "自動喚醒"
   },
   "auto_wakeup_desc": {
-    "message": "下載器未執行時自動開啟並下載"
+    "message": "下載或主動使用管理功能時自動啟動 Gopeed。"
   },
   "domain_filter": {
     "message": "網域篩選"
