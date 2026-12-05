@@ -89,20 +89,25 @@ export class NativeSession {
     return "v2"
   }
 
-  async request<T>(message: HostRequest): Promise<HostResponse<T>> {
+  async request<T>(
+    message: HostRequest,
+    signal?: AbortSignal
+  ): Promise<HostResponse<T>> {
     const mode = await this.ready
     if (mode === "v2")
       return this.send(
         crypto.randomUUID(),
         message,
-        message.method === "forward" ? 65000 : 30000
+        message.method === "forward" ? 65000 : 30000,
+        signal
       ) as Promise<HostResponse<T>>
     if (message.method !== "ping" && message.method !== "create")
       throw new NativeFailure("Legacy download mode")
     const next = this.queue.then(async () => {
       // Only an operation still waiting in the legacy queue can move to a new port.
-      if (this.closed) return (await nativeConnection()).request(message)
-      return this.send("", message, 30000)
+      if (this.closed)
+        return (await nativeConnection()).request(message, signal)
+      return this.send("", message, 30000, signal)
     })
     this.queue = next.catch(() => {})
     return next as Promise<HostResponse<T>>
@@ -124,8 +129,11 @@ export class NativeSession {
   private send(
     id: string,
     request: HostRequest,
-    timeout: number
+    timeout: number,
+    signal?: AbortSignal
   ): Promise<HostResponse> {
+    if (signal?.aborted)
+      return Promise.reject(new NativeFailure("Download handoff expired"))
     if (this.closed)
       return Promise.reject(new NativeFailure("Native host disconnected"))
     return new Promise((resolve, reject) => {
@@ -274,6 +282,9 @@ export function nativeConnection(): Promise<NativeSession> {
   return connecting
 }
 
-export async function connectNativeAndPost<T>(message: HostRequest) {
-  return (await nativeConnection()).request<T>(message)
+export async function connectNativeAndPost<T>(
+  message: HostRequest,
+  signal?: AbortSignal
+) {
+  return (await nativeConnection()).request<T>(message, signal)
 }

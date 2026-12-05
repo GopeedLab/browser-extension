@@ -162,6 +162,27 @@ test("invalid and interrupted chunk streams reject only the associated request",
   }
 })
 
+test("an expired download waiting for the v2 handshake is never sent", async () => {
+  const h = fixture()
+  const deadline = new AbortController()
+  const create = h.native.connectNativeAndPost(
+    { method: "create" },
+    deadline.signal
+  )
+  const port = h.ports[0]
+  deadline.abort()
+  reply(port, port.messages[0], v2)
+  await assert.rejects(create, (error) => error.sent === false)
+  assert.deepEqual(
+    port.messages.map((message) => message.method),
+    ["hello"]
+  )
+  const ping = h.native.connectNativeAndPost({ method: "ping" })
+  await tick()
+  reply(port, port.messages.at(-1), true)
+  assert.equal((await ping).data, true)
+})
+
 test("a mismatched handshake isolates the legacy port and a legacy timeout permits reconnection", async () => {
   const h = fixture()
   const connecting = h.native.nativeConnection()

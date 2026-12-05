@@ -133,6 +133,7 @@ function setup({
     exports: {},
     crypto: require("node:crypto").webcrypto,
     btoa,
+    AbortController,
     process: { env: { PLASMO_BROWSER: firefox ? "firefox" : "chrome" } },
     console: { log() {}, warn() {}, error() {} },
     require: (name) => (name === "path" ? require(name) : modules[name]),
@@ -320,20 +321,20 @@ test("Chrome's 10-second deadline includes native host queue time", async () => 
     await flush()
     assert.deepEqual(h.messages.map(({ method }) => method), ["ping"])
 
-    const finishPing = async () => {
+    const finishPing = async (methods) => {
       h.port.onMessage.emit({ code: 0, data: true })
       await ping
       await flush()
-      assert.deepEqual(h.messages.map(({ method }) => method), ["ping", "create"])
+      assert.deepEqual(h.messages.map(({ method }) => method), methods)
     }
-    if (!queuedAtTimeout) await finishPing()
+    if (!queuedAtTimeout) await finishPing(["ping", "create"])
     assert.ok([...h.timers.values()].includes(timeout), "queueing must not reset the deadline")
     timeout.callback()
     await download
     assert.deepEqual(h.suggestions, [1])
     assert.deepEqual(h.calls, [])
 
-    if (queuedAtTimeout) await finishPing()
+    if (queuedAtTimeout) await finishPing(["ping"])
     h.port.onMessage.emit({ code: 0 })
     await flush()
     assert.deepEqual(h.calls, [])

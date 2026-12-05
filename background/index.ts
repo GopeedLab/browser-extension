@@ -313,11 +313,16 @@ async function handleBrowserDownload(
   let cancelled = false
   const settings = settingsCache
   let handoffTimer: ReturnType<typeof setTimeout> | undefined
+  const handoffController =
+    suggest && !settings.remote.enabled ? new AbortController() : undefined
   // Include native host queue time in Chrome's filename-selection deadline.
   const handoffTimeout =
-    suggest && !settings.remote.enabled
+    handoffController
       ? new Promise<boolean>((resolve) => {
-          handoffTimer = setTimeout(() => resolve(false), 10000)
+          handoffTimer = setTimeout(() => {
+            handoffController.abort()
+            resolve(false)
+          }, 10000)
         })
       : undefined
   try {
@@ -350,7 +355,7 @@ async function handleBrowserDownload(
     }
 
     if (!settings.remote.enabled) {
-      const handoff = handler()
+      const handoff = handler(handoffController?.signal)
       const success = await (handoffTimeout
         ? Promise.race([handoff, handoffTimeout])
         : handoff)
@@ -655,7 +660,7 @@ function handleNativeDownload(
     return
   }
 
-  return async () => {
+  return async (signal?: AbortSignal) => {
     try {
       const req = await toCreateRequest(info)
       const response = await connectNativeAndPost<string>({
@@ -670,7 +675,8 @@ function handleNativeDownload(
               "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0")
           )
         )
-      })
+      }, signal)
+      if (signal?.aborted) return false
       if (response?.code !== 0) {
         throw new Error(response?.message || "Native download failed")
       }
@@ -684,6 +690,7 @@ function handleNativeDownload(
       }
       return true
     } catch (e) {
+      if (signal?.aborted) return false
       console.error(e)
       if (!settings.confirmBeforeDownload && settings.notifyOnNativeSuccess) {
         await showNativeNotification(
