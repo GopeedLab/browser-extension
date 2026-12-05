@@ -4,7 +4,8 @@
   "include": [".plasmo/index.d.ts", "./**/*.ts", "./**/*.tsx"],
   "compilerOptions": {
     "paths": {
-      "~*": ["./*"]
+      "~*": ["./*"],
+      "@gopeed/types": ["./node_modules/@gopeed/sdk-source/packages/gopeed-types/src/index.ts"]
     },
     "baseUrl": ".",
     "resolveJsonModule": true

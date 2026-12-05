@@ -1,4 +1,4 @@
-export function getOS(): PlatformOS | undefined {
+export function getOS(): "windows" | "mac" | "linux" | undefined {
   const ua = navigator.userAgent.toLowerCase()
   if (ua.indexOf("win") !== -1) {
     return "windows"
