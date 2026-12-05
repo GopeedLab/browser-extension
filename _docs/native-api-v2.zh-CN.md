@@ -77,12 +77,10 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 以下是供评审的协议提案。当前实现到桌面确认接管为止。“返回浏览器下载”的按钮和下载动作由后续 UI 接入。
 
 ```ts
-await client.app.openCreateTask(task, {
-  onReturnToBrowser: () => downloadInBrowser(originalDownload)
-})
+await client.app.openCreateTask(task, () => downloadInBrowser(originalDownload))
 ```
 
-这里的 `downloadInBrowser` 代表调用方提供的下载处理。应用接手时，`openCreateTask` 的 `Promise<void>` 即可完成。只有用户之后明确选择“返回浏览器下载”，才调用一次 `onReturnToBrowser`。两个时机共用打开面板时分配的 `_id`。同时打开两个面板时，各自持有发起它的请求 ID，即使按相反顺序点击也能找到对应下载。
+第二个参数可省略，也可直接传入匿名函数。示例中的 `downloadInBrowser` 代表调用方提供的下载处理。每次调用最多登记一个回调。应用接手时，`openCreateTask` 的 `Promise<void>` 即可完成。只有用户之后明确选择“返回浏览器下载”，才执行这个函数，且最多一次。同时打开两个面板时，各自持有发起它的请求 ID，即使按相反顺序点击也能找到对应下载。
 
 | 同一次调用的消息 | Native Messaging 示例（请求体沿用 base64） |
 | --- | --- |
@@ -90,7 +88,7 @@ await client.app.openCreateTask(task, {
 | Host 确认桌面已接手，并已为该面板接通回调 | `{"_id":"r1","code":0,"data":{"returnToBrowser":true}}` |
 | 用户选择返回，Host 转发面板事件 | `{"_id":"r1","type":"event","event":"returnToBrowser"}` |
 
-用户在 Gopeed 确认创建或关闭面板时，已接通回调的面板发送 `event:"closed"` 供扩展释放登记。每个面板最多产生一个终态事件。`returnToBrowser` 和 `closed` 互斥。用户迟迟没有操作时，原请求已经结算，其他 API 调用可以继续。
+适配器用 `_id` 找到该次调用登记的函数，再按 `event` 处理用户的选择。`returnToBrowser` 触发回调。用户在 Gopeed 确认创建或关闭面板时，桌面发送 `closed`，扩展只释放登记。两种事件互斥，调用方都无需填写事件名。用户迟迟没有操作时，原请求已经结算，其他 API 调用可以继续。
 
 **扩展端。** 适配器在发出 `create` 前按 Native Port 和 `_id` 登记回调。接收端按帧格式分派，普通应答（包括分片重组后的应答）结算原 Promise，事件查找该面板的回调。成功应答明确接通后才派发事件，先移除登记，再执行用户回调。未接通、接管失败、原下载已回退、窗口关闭、连接中断或登记到期时均释放登记。重复事件和旧连接上的迟到事件直接丢弃。
 
