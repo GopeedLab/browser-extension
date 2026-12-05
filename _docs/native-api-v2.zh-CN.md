@@ -68,18 +68,20 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 | 用户主动操作，但关闭了自动唤醒且桌面未运行 | 页面显示“启动 Gopeed 并继续”。用户点击后执行同一唤醒流程，再完成这次操作。现有开关说明只提到下载，若复用它应同步说明用户主动使用管理功能时也适用。 |
 | 握手、自动查询版本、定时刷新进度，或浏览器启动时恢复页面 | 只在桌面已运行时读取。用户退出 Gopeed 后，轮询暂停，页面可提供手动启动入口。 |
 
+例如扩展发送 `{"_id":"w1","method":"wakeup","meta":{"silent":true}}`，Host 在桌面 IPC 就绪后回复 `{"_id":"w1","code":0}`。随后的 API 请求使用新的 `_id`。
+
 同一连接上同时到达的用户操作共用一次唤醒，分别等待它完成。唤醒超时或失败时提示启动失败，业务请求尚未发出。成功后再核对目标、Port 和操作是否仍有效，每个有效操作只发一次。旧协议继续走下载接管的 `create`，远程目标走自身的 HTTP 连接。
 
 ## Native Messaging v2
 
-沿用顶层 `method/meta/params`，新增可选字符串 `id`。新扩展给握手探针分配 UUID，只有成功进入 v2 的连接才为业务请求生成 UUID。Host 保存 ID 并在成功和可识别请求的错误回复上原样带回。Host 到 Flutter 的每次调用已有独立的 IPC 请求与响应，因此 ID 的关联到 Host 即可完成。
+沿用顶层 `method/meta/params`，新增可选字符串 `_id`。下划线前缀标明它是 Native 消息信封上的请求标识。Gopeed 业务数据中的 `task.id` 标识任务。新扩展给握手探针分配 UUID，只有成功进入 v2 的连接才为业务请求生成 UUID。Host 保存 ID 并在成功和可识别请求的错误回复上原样带回。Host 到 Flutter 的每次调用已有独立的 IPC 请求与响应，因此 ID 的关联到 Host 即可完成。
 
 ```json
-{"id":"r42","method":"forward","params":{"method":"GET","path":"/api/v1/tasks","query":{"status":["running","pause"]}}}
+{"_id":"r42","method":"forward","params":{"method":"GET","path":"/api/v1/tasks","query":{"status":["running","pause"]}}}
 ```
 
 ```json
-{"id":"r42","code":0,"data":{"code":0,"msg":"","data":[]}}
+{"_id":"r42","code":0,"data":{"code":0,"msg":"","data":[]}}
 ```
 
 外层 `code/message` 表示 Host 是否完成转发。内层 `code/msg/data` 是 Gopeed 的原始结果。例如收到外层 0、内层 2001 时，`client.getTask(id)` 应抛出保留 2001 的 `ApiError`。断线和超时由 transport 单独报告。传参使用 JSON，重复查询参数保留为数组或已编码的查询串。仅历史 `create` 沿用已有 base64 格式。
@@ -96,7 +98,7 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 
 适配器依据实际发送阶段判断写入结果。发送前已知连接失败归入通信错误，收到 Gopeed 的明确拒绝归入 API 错误。业务代码只需一次 `try/catch`。
 
-每个 Port 使用一个监听器和一张 `Map<id, pending>`。先登记再发送，收到终态响应即移除并结算。超时清理单项，断线或后台重启时结束该连接上所有在途调用，下次使用新 Port 重新协商。忽略旧 Port、重复或迟到的回包。列表刷新可以重新读取。创建、删除、安装等操作发出后若失联，向 UI 报告“结果未知”，先查询实际状态，避免重复执行。请求 ID 只关联回复，幂等需要服务端另行支持。
+每个 Port 使用一个监听器和一张以 `_id` 为键的待响应请求表。先登记再发送，收到终态响应即移除并结算。超时清理单项，断线或后台重启时结束该连接上所有在途调用，下次使用新 Port 重新协商。忽略旧 Port、重复或迟到的回包。列表刷新可以重新读取。创建、删除、安装等操作发出后若失联，向 UI 报告“结果未知”，先查询实际状态，避免重复执行。请求 ID 只关联回复，幂等需要服务端另行支持。
 
 ## Gopeed 桌面端改动
 
@@ -104,7 +106,7 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 
 | Gopeed 中的位置 | 要实现的行为 |
 | --- | --- |
-| `cmd/host/main.go` 的 `Message/Response`、`apiMap` 和收发循环 | 为请求和响应加可选 `id`，实现 `hello`，把协商结果保存在当前连接。启动时先等扩展发消息。没有握手的旧扩展可以直接发 `ping/create`，按原顺序收到一个无 ID、无分片的应答。 |
+| `cmd/host/main.go` 的 `Message/Response`、`apiMap` 和收发循环 | 为请求和响应加可选 `_id`，实现 `hello`，把协商结果保存在当前连接。启动时先等扩展发消息。没有握手的旧扩展可以直接发 `ping/create`，按原顺序收到一个无 ID、无分片的应答。 |
 | Host 请求调度和 stdout 写入 | 握手后允许多个带 ID 请求在途，并限制并发数。每个 handler 在自己的调用上下文保存 ID，成功、未知方法及 IPC 失败都回显它。通过同一个 writer 完整写完每帧的四字节长度和 JSON，再写下一帧。stdout 断开时释放队列和在途 IPC 资源。 |
 | Host 的 `forward` 与响应编码 | 校验相对 API 路径，向现有 `/forward` 发一次请求。区分桌面 IPC 路由缺失、连接失败与核心返回的 `Result`，保留后者的 `code/msg/data`。在写给浏览器前按 UTF-8 字节数选择普通帧、已协商的分片，或一条可读的超限错误。 |
 | Flutter 的 `HostRpcService`、`RpcContext` 与 `AppPlatformController` | `/forward` 校验 method 和路径后复用 `api.forward`。请求体按 UTF-8 解码，保留重复查询参数和 JSON 数据。对 `/create` 继续解析历史 base64 参数与 `X-Gopeed-Host-Meta`，沿用静默创建、确认窗口和唤起行为。Host 读取并关闭 IPC 响应，报告 IPC 失败。 |
@@ -120,11 +122,11 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 以下是协商成功的一组报文，`forward` 表示 Host 有转发 handler，具体业务端点由正在运行的桌面核心提供。
 
 ```json
-{"id":"h1","method":"hello","params":{"protocolVersion":2,"capabilities":["chunkedResponse"]}}
+{"_id":"h1","method":"hello","params":{"protocolVersion":2,"capabilities":["chunkedResponse"]}}
 ```
 
 ```json
-{"id":"h1","code":0,"data":{"protocolVersion":2,"forward":true,"capabilities":["chunkedResponse"]}}
+{"_id":"h1","code":0,"data":{"protocolVersion":2,"forward":true,"capabilities":["chunkedResponse"]}}
 ```
 
 ### 新旧扩展与桌面版本矩阵
@@ -154,17 +156,17 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 
 Chrome 的 Native Messaging 对 Host 发往扩展的每条消息设有 1 MiB 上限。已解析任务的文件列表随 `GET /api/v1/tasks` 一起返回，位于 `task.meta.res.files`。一个多文件 BT 任务就可能使这次响应超限。可见页面刷新单个任务的进度时优先使用状态接口。[任务列表接口](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/pkg/api/service.go#L293-L295) · [文件列表定义](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/pkg/base/model.go#L95-L105)
 
-v2 首发的新版扩展和 Host 在握手时都声明 `chunkedResponse`。Host 执行一次 API 调用，将完整应答（含 `id/code/data` 或 `id/code/message`）序列化成 UTF-8 JSON。能放进一条 Native 消息就原样发送。超限时使用同一个请求 ID 连续发送分片，每片的 `seq` 从 0 起算，`total` 是该响应的总片数，`data` 是这段原始字节各自的 base64 编码。分片规则适用于所有转发的 JSON 响应。
+v2 首发的新版扩展和 Host 在握手时都声明 `chunkedResponse`。Host 执行一次 API 调用，将完整应答（含 `_id/code/data` 或 `_id/code/message`）序列化成 UTF-8 JSON。能放进一条 Native 消息就原样发送。超限时使用同一个请求 ID 连续发送分片，每片的 `seq` 从 0 起算，`total` 是该响应的总片数，`data` 是这段原始字节各自的 base64 编码。分片规则适用于所有转发的 JSON 响应。
 
 例如 `getTasks()` 的请求 ID 是 `r42`，完整应答为 1.2 MiB。按每片最多 512 KiB 原始字节划分，依次发送以下三帧。表中省略了 `data` 内容。
 
-| id | type | seq | total |
+| `_id` | type | seq | total |
 | --- | --- | ---: | ---: |
 | r42 | chunk | 0 | 3 |
 | r42 | chunk | 1 | 3 |
 | r42 | chunk | 2 | 3 |
 
-512 KiB 原始字节经 base64 编码约为 683 KiB，Host 写出前仍按最终 JSON 的 UTF-8 字节数校验单帧大小。多个请求的分片可以交错。background 按 Port 和 `id` 暂存分片，收齐 `0..total-1` 后按序拼接解码后的字节，再进行一次 UTF-8 解码和 JSON 解析，沿用单帧的成功或错误处理。这样即使切分位置落在中文文件名的一个字符中间，也可完整还原。业务侧的 `await client.getTasks()` 只结算一次。
+512 KiB 原始字节经 base64 编码约为 683 KiB，Host 写出前仍按最终 JSON 的 UTF-8 字节数校验单帧大小。多个请求的分片可以交错。background 按 Port 和 `_id` 暂存分片，收齐 `0..total-1` 后按序拼接解码后的字节，再进行一次 UTF-8 解码和 JSON 解析，沿用单帧的成功或错误处理。这样即使切分位置落在中文文件名的一个字符中间，也可完整还原。业务侧的 `await client.getTasks()` 只结算一次。
 
 接收端校验序号范围、总片数一致性及单请求和整条连接的缓存上限。重复片只计一次。超时、断线或数据无效时，清理缓存并拒绝受影响的调用，所有迟到分片随该请求失效。未协商分片时，新 Host 在结果超限时用一条小的错误应答告知扩展。已发布的旧 Host 仍受浏览器单帧限制。
 
