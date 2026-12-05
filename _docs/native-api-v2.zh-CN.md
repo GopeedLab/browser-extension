@@ -84,11 +84,11 @@ await client.app.openCreateTask(task, event => {
 })
 ```
 
-应用接手时，`openCreateTask` 的 `Promise<void>` 即可完成。适配器保留此次调用的回调，直到面板交互结束。省略第二个参数时扩展只等待接管应答。两种调用发送相同格式的请求，Gopeed 按方法约定回传实际发生的事件。下表以将来可能增加的 `selectionChanged` 演示一次调用收到两种事件，具体 UI 另行接入。
+应用接手时，`openCreateTask` 的 `Promise<void>` 即可完成。适配器保留此次调用的回调，直到面板交互结束。扩展适配器根据第二个参数识别是否需要后续事件。传了函数才带 `meta.events: true`，省略函数时只等待接管应答。两种 v2 调用都有各自的 `_id`。下表以将来可能增加的 `selectionChanged` 演示一次调用收到两种事件，具体 UI 另行接入。
 
 | 同一次调用的消息 | Native Messaging 示例（请求体沿用 base64） |
 | --- | --- |
-| 扩展请求打开面板 | `{"_id":"r1","method":"create","meta":{"silent":false},"params":"eyJyZXEiOnsidXJsIjoiaHR0cHM6Ly9leGFtcGxlLm9yZy9hIn19"}` |
+| 扩展传入回调，请求打开面板 | `{"_id":"r1","method":"create","meta":{"silent":false,"events":true},"params":"eyJyZXEiOnsidXJsIjoiaHR0cHM6Ly9leGFtcGxlLm9yZy9hIn19"}` |
 | Host 确认桌面已接手 | `{"_id":"r1","code":0}` |
 | 假设用户更改了文件选择，可重复发生 | `{"_id":"r1","type":"event","event":"selectionChanged","data":{"fileIndexes":[0,2]}}` |
 | 用户选择返回浏览器，本次面板交互结束 | `{"_id":"r1","type":"event","event":"returnToBrowser"}` |
@@ -99,24 +99,25 @@ JS 函数保存在注册它的扩展上下文。扩展页面通过扩展内部 P
 
 **Gopeed 端如何把事件送回原浏览器。** ID 在打开确认面板前就已生成。它只在本次交互有效，保存在窗口启动参数中。
 
-1. 每个 v2 `create` 都由 Host 将 Native 消息的 `_id` 原样写入 `POST /create` 的 `X-Gopeed-Host-Meta`。Flutter 直接读取请求 ID。
+1. 每个 v2 `create` 都由 Host 将 Native 消息的 `_id` 原样写入 `POST /create` 的 `X-Gopeed-Host-Meta`。Flutter 读取请求 ID，并单独检查是否需要事件通道。
 
    ```dart
    final requestId = meta['_id'] as String?;
+   final wantsEvents = meta['events'] == true;
    ```
 
-   打开 v2 浏览器创建面板前，主窗口登记该 ID 对应的 IPC 响应流，并将 `requestId` 随 `onCreate` 传到 `AppRouter.openCreateTask`。
+   主窗口将两种调用的 `requestId` 都传给面板。仅当 `wantsEvents` 为真且能打开确认面板时，才在打开面板前登记该 ID 对应的 IPC 响应流。省略回调时，Flutter 接手后结束这次 IPC 请求。
 2. 为 `AppWindowPayload.createTask` 增加可选的 `requestId`，值原样取自 `_id`，与 `createTask` 并列。桌面子窗口通过已有的 `WindowConfiguration.arguments` 拿到序列化的 payload，应用内的 `/create` 通过 GoRouter 的 `extra` 取得同一份数据。`AppWindowContent.build` 将它传给 `CreateTaskWindowPage`。旧协议调用和手动创建可省略此字段。面板提供“返回浏览器下载”操作的依据是该次调用已接通事件流。
 3. 在已打开的 `/create` 页面复用表单时，现有流程通过 `pendingCreateTaskProvider` 只替换任务。该分支也需一起传递任务和 `requestId`。表单替换时，先结束上一次交互，再绑定新参数。若新任务来自手动操作，其 `requestId` 为空，避免按钮把操作送给上一次下载。
 4. 用户点击“返回浏览器下载”时，面板通过 `AppCapabilities` 拟新增的类型化窗口 RPC 报告自己的 `requestId` 和 `returnToBrowser`。主窗口找到登记的响应流，写入事件。Host 通过原 Native Port 发出 `{"_id":"r1","type":"event","event":"returnToBrowser"}`，扩展按该 ID 分派给已登记的回调。
 
 主窗口接手后立即写出第一条应答并刷新缓冲区。面板事件随后按发生顺序写入同一条流，交互结束时关闭。Host 在向扩展写出接管应答后才转发事件，即使用户立即点击也保持顺序。等待用户操作的读取独立于普通请求的并发名额和接管超时。实现需限制每个 Port 的活跃面板事件流数量及存活时间，断线或过期时关闭流并使面板上的返回操作失效。
 
-**兼容与回退。** 回调是可选增强。新扩展连接旧 Host 时直接使用原有 `create`。新版 Host 收到旧桌面的普通 HTTP 成功应答时，向 v2 扩展报告接管成功。对于预期有面板的 v2 调用，IPC 应答若正常结束且没有面板终态事件，Host 随后用同一 ID 发出 `closed`，让扩展释放登记。无 ID 的旧连接沿用单次应答。静默创建和更新已有任务链接沿用原有流程。
+**兼容与回退。** 回调是可选增强。新扩展连接旧 Host 时直接使用原有 `create`。新版 Host 收到旧桌面的普通 HTTP 成功应答时，向 v2 扩展报告接管成功。对于请求了后续事件的 v2 调用，IPC 应答若正常结束且没有面板终态事件，Host 随后用同一 ID 发出 `closed`，让扩展释放登记。无 ID 的旧连接沿用单次应答。静默创建和更新已有任务链接沿用原有流程。
 
 **下载动作。** Chrome 接管成功后会取消并清除原下载项。后续用户明确要求返回时，后台需等原下载的接管处理结束，再从保存的上下文发起一次浏览器下载，并使这次下载跳过扩展的再次拦截。仅在浏览器接管入口能重放原请求时才提供该操作，扩展后台负责处理返回事件。仅关闭面板、丢失连接或收到重复事件都不能触发下载。
 
-分别用带回调和省略回调的 v2 调用打开面板，两者都能从面板参数取到各自的原始 ID，同一用户操作在两条连接上均产生相同类型的事件。仅传入回调的调用执行该函数。并发打开 Chrome 和 Firefox 的面板、逆序点击，验证每条事件只投递给对应调用。模拟同一面板连续发送两次普通事件再选择返回，验证同一个函数依序收到三次通知，重复的返回事件只触发一次浏览器下载。另测接管应答前快速点击、关闭面板、重复事件、旧桌面、10 秒接管超时后迟到的应答和后台断连，确认下载只由对应的选择触发。对返回浏览器的实际下载同时覆盖 Chrome 下载事件和 Firefox 的响应头拦截。
+分别用带回调和省略回调的 v2 调用打开面板，两者都能从面板参数取到各自的原始 ID，并各自收到一次接管应答。仅传入回调的调用建立事件流。省略回调时验证面板仅提供常规创建操作，后续事件帧数为零。并发打开 Chrome 和 Firefox 的面板、逆序点击，验证每条事件只投递给对应调用。模拟同一面板连续发送两次普通事件再选择返回，验证同一个函数依序收到三次通知，重复的返回事件只触发一次浏览器下载。另测接管应答前快速点击、关闭面板、重复事件、旧桌面、10 秒接管超时后迟到的应答和后台断连，确认下载只由对应的选择触发。对返回浏览器的实际下载同时覆盖 Chrome 下载事件和 Firefox 的响应头拦截。
 
 ### 管理功能如何唤醒客户端
 
