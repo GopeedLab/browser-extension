@@ -72,6 +72,38 @@ popup 和 options 通过扩展内部消息把请求交给 background，backgroun
 
 握手和后台版本查询都应避免唤醒桌面。运行检测与用户触发下载各走原有入口。[扩展接管实现](https://github.com/GopeedLab/browser-extension/blob/0a9698a49a4888e95f7123d47f7a302b49e4da9a/background/index.ts#L719-L769) · [Gopeed Host 唤起与创建](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/cmd/host/main.go#L96-L115) · [桌面创建处理](https://github.com/GopeedLab/gopeed/blob/6ed7780c372ad215226010a96fae74045df5cc5d/ui/flutter/lib/app/application/app_platform_controller.dart#L205-L229)
 
+### 创建面板的可选回调
+
+以下是供评审的协议提案。当前实现到桌面确认接管为止。“返回浏览器下载”的按钮和下载动作由后续 UI 接入。
+
+```ts
+await client.app.openCreateTask(task, {
+  onReturnToBrowser: () => downloadInBrowser(originalDownload)
+})
+```
+
+这里的 `downloadInBrowser` 代表调用方提供的下载处理。应用接手时，`openCreateTask` 的 `Promise<void>` 即可完成。只有用户之后明确选择“返回浏览器下载”，才调用一次 `onReturnToBrowser`。两个时机共用打开面板时分配的 `_id`。同时打开两个面板时，各自持有发起它的请求 ID，即使按相反顺序点击也能找到对应下载。
+
+| 同一次调用的消息 | Native Messaging 示例（请求体沿用 base64） |
+| --- | --- |
+| 扩展请求打开面板，可处理返回操作 | `{"_id":"r1","method":"create","meta":{"silent":false,"returnToBrowser":true},"params":"eyJyZXEiOnsidXJsIjoiaHR0cHM6Ly9leGFtcGxlLm9yZy9hIn19"}` |
+| Host 确认桌面已接手，并已为该面板接通回调 | `{"_id":"r1","code":0,"data":{"returnToBrowser":true}}` |
+| 用户选择返回，Host 转发面板事件 | `{"_id":"r1","type":"event","event":"returnToBrowser"}` |
+
+用户在 Gopeed 确认创建或关闭面板时，已接通回调的面板发送 `event:"closed"` 供扩展释放登记。每个面板最多产生一个终态事件。`returnToBrowser` 和 `closed` 互斥。用户迟迟没有操作时，原请求已经结算，其他 API 调用可以继续。
+
+**扩展端。** 适配器在发出 `create` 前按 Native Port 和 `_id` 登记回调。接收端按帧格式分派，普通应答（包括分片重组后的应答）结算原 Promise，事件查找该面板的回调。成功应答明确接通后才派发事件，先移除登记，再执行用户回调。未接通、接管失败、原下载已回退、窗口关闭、连接中断或登记到期时均释放登记。重复事件和旧连接上的迟到事件直接丢弃。
+
+JS 函数保存在注册它的扩展上下文。扩展页面通过扩展内部 Port 接收事件，后台把该 Port 绑定到这次 Native 请求。面板事件只投递给原调用方，页面关闭即解除绑定。浏览器拦截下载的回调及原下载信息应由 background 持有，关闭 popup 不影响它。扩展后台重启后，原连接上的回调失效。
+
+**Gopeed 端。** 对显式请求回调的 v2 `create`，Host 将 `_id` 带给 Flutter，并在现有 `POST /create` IPC 上请求流式应答。Flutter 主窗口先将该 IPC 响应与本次创建面板绑定，再打开面板。成功接手后立即写出第一条应答并刷新缓冲区。面板结束时通过同一响应流回传事件，随后关闭流。子窗口通过已有窗口 RPC 把操作交给主窗口。Host 先向发起调用的 Native Port 写接管应答，再写事件，即使用户立即点击也保持顺序。等待用户操作的读取独立于普通请求的并发名额和接管超时。实现需限制每个 Port 的待回调数及存活时间，断线或过期时关闭流并使面板上的返回操作失效。
+
+**兼容与回退。** 回调是可选增强。新扩展连接旧 Host 时直接使用原有 `create`。新版 Host 连接只会返回普通 HTTP 成功应答的旧桌面时，照常报告接管成功。新桌面收到普通 IPC 请求时只打开原有流程。仅当 Host 显式请求流式应答、传入本次 ID 且该面板完成绑定时，才在接管应答中带上 `data.returnToBrowser: true`。省略该标记时扩展立即释放回调，桌面沿用普通创建流程，同一次下载只打开一次。旧扩展、静默创建、更新现有任务链接等没有可返回面板的调用也走普通流程。
+
+**下载动作。** Chrome 接管成功后会取消并清除原下载项。后续用户明确要求返回时，后台需等原下载的接管处理结束，再从保存的上下文发起一次浏览器下载，并使这次下载跳过扩展的再次拦截。仅在浏览器能重放原请求时才提供该操作。仅关闭面板、丢失连接或收到重复事件都不能触发下载。
+
+验收时并发打开 Chrome 和 Firefox 的面板、逆序点击，验证每个原调用最多收到一次回调。另测接管应答前快速点击、关闭面板、重复事件、旧桌面、10 秒接管超时后迟到的应答和后台断连，确认下载只由对应的选择触发。对返回浏览器的实际下载同时覆盖 Chrome 下载事件和 Firefox 的响应头拦截。
+
 ### 管理功能如何唤醒客户端
 
 Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IPC，若已运行就立即返回，否则按 `meta.silent` 选择启动方式，再等待 IPC 就绪。现有扩展的本地下载通过专用 `create` 间接唤醒桌面。新管理功能可在 v2 握手成功后由后台适配器直接调用 `wakeup`，让页面继续使用原来的 SDK 方法。[Host 的唤醒实现](https://github.com/GopeedLab/gopeed/blob/v1.9.0/cmd/host/main.go#L40-L60) · [独立命令入口](https://github.com/GopeedLab/gopeed/blob/v1.9.0/cmd/host/main.go#L84-L95)
@@ -90,7 +122,7 @@ Host 从 Gopeed v1.9.0 起已提供独立命令 `wakeup`。它先检查桌面 IP
 
 ## Native Messaging v2
 
-沿用顶层 `method/meta/params`，新增可选字符串 `_id`。下划线前缀标明它是 Native 消息信封上的请求标识。Gopeed 业务数据中的 `task.id` 标识任务。新扩展给握手探针分配 UUID，只有成功进入 v2 的连接才为业务请求生成 UUID。Host 保存 ID 并在成功和可识别请求的错误回复上原样带回。Host 到 Flutter 的每次调用已有独立的 IPC 请求与响应，因此 ID 的关联到 Host 即可完成。
+沿用顶层 `method/meta/params`，新增可选字符串 `_id`。下划线前缀标明它是 Native 消息信封上的请求标识。Gopeed 业务数据中的 `task.id` 标识任务。新扩展给握手探针分配 UUID，只有成功进入 v2 的连接才为业务请求生成 UUID。Host 保存 ID 并在成功和可识别请求的错误回复上原样带回。普通请求由 Host 根据各自的 IPC 应答关联 ID。上文的面板回调提案还需要把本次 `create` 的 ID 传给 Flutter，以便用户稍后的操作能回到发起调用的扩展。
 
 ```json
 {"_id":"r42","method":"forward","params":{"method":"GET","path":"/api/v1/tasks","query":{"status":["running","pause"]}}}
