@@ -498,14 +498,24 @@ export function registerAnchors(
           "/api/v1/tasks/batch",
           { data: batch }
         )
+        if (!Array.isArray(result?.taskIds)) {
+          state = "done"
+          dispose()
+          return { uncertain: true }
+        }
+        const created = result.taskIds.length
+        if (!created) {
+          state = "ready"
+          return { retryable: true }
+        }
         state = "done"
         dispose()
-        return { created: result.taskIds.length, requested: batch.reqs.length }
+        return { created, requested: batch.reqs.length }
       }
       throw new Error("Invalid preview operation")
     }
     port.onMessage.addListener((message) => {
-      if (message?.action === "keepAlive") return
+      if (message?.action === "keepAlive" || state === "submitting") return
       handle(message).then(
         (reply) => {
           if (alive && reply) postReply(port, reply)
@@ -516,9 +526,21 @@ export function registerAnchors(
             message.revision !== latestRevision
           )
             return
-          dispose()
           const uncertain =
             state === "submitting" && error.kind === "outcome_unknown"
+          // Gopeed rejects a batch only if it created no tasks. Keep the
+          // preview live so a manual retry can revalidate the same selection.
+          if (
+            message?.action === "create" &&
+            state === "submitting" &&
+            !uncertain
+          ) {
+            state = "ready"
+            if (alive)
+              postReply(port, { retryable: true, error: error.message })
+            return
+          }
+          dispose()
           state = "done"
           if (alive) port.postMessage({ error: error.message, uncertain })
         }

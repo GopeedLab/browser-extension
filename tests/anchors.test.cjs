@@ -1081,3 +1081,117 @@ test("default and tinted buttons clone the same bundled vector without sharing c
   assert.equal(buttonLogo(false).classList.size, 0)
   assert.equal(parses, 1)
 })
+
+test("only a rejected or empty batch can retry on the same live preview", async () => {
+  for (const outcome of [
+    "rejected",
+    "empty",
+    "partial",
+    "unknown",
+    "malformed"
+  ]) {
+    let discover, connect, receive, respond
+    const runtime = {
+      id: "test",
+      onMessage: { addListener: (fn) => (discover = fn) },
+      onConnect: { addListener: (fn) => (connect = fn) }
+    }
+    let releases = 0,
+      attempts = 0,
+      resolves = 0
+    const api = {
+      async request(method, path) {
+        if (path === "/api/v1/extensions/anchors/match") return [button]
+        if (path === "/api/v1/resolve") {
+          resolves++
+          return {
+            res: {
+              files: [0, 1].map((i) => ({
+                name: i + ".mp4",
+                req: { url: watch.href }
+              }))
+            },
+            previewId: "held"
+          }
+        }
+        if (method === "DELETE") {
+          releases++
+          return
+        }
+        assert.equal(path, "/api/v1/tasks/batch")
+        if (++attempts === 1) {
+          if (outcome === "unknown")
+            throw Object.assign(new Error("lost"), { kind: "outcome_unknown" })
+          if (outcome === "rejected")
+            throw Object.assign(new Error("disk full"), { kind: "api" })
+          if (outcome === "malformed") return {}
+          return { taskIds: outcome === "partial" ? ["first"] : [] }
+        }
+        return { taskIds: ["first", "second"] }
+      }
+    }
+    anchorBackground(runtime)(
+      async () => ({
+        enabled: true,
+        excludeDomains: {},
+        remote: { enabled: false }
+      }),
+      async () => ({ key: "test", api }),
+      () => false
+    )
+    const sender = {
+      id: runtime.id,
+      frameId: 0,
+      tab: { id: 2 },
+      url: watch.href
+    }
+    const { scope } = await new Promise((reply) =>
+      discover({ name: "gopeed-anchors", page: watch.href }, sender, reply)
+    )
+    connect({
+      name: "gopeed-anchor",
+      sender,
+      postMessage: (msg) => respond(msg),
+      onDisconnect: { addListener() {} },
+      onMessage: { addListener: (fn) => (receive = fn) }
+    })
+    const send = (msg) =>
+      new Promise((reply) => {
+        respond = reply
+        receive(msg)
+      })
+    assert.ok(
+      (
+        await send({
+          action: "resolve",
+          page: watch.href,
+          scope,
+          identity: button.identity,
+          anchorId: button.anchor.id,
+          userAgent: "Test"
+        })
+      ).preview
+    )
+    const create = {
+      action: "create",
+      selection: {
+        batch: {},
+        files: [0, 1].map((index) => ({ index, overrides: {} }))
+      }
+    }
+    const first = await send(create)
+    if (outcome === "rejected" || outcome === "empty") {
+      assert.ok(first.retryable)
+      assert.equal(releases, 0)
+      assert.equal((await send(create)).created, 2)
+      assert.equal(attempts, 2)
+    } else {
+      assert.ok(!first.retryable)
+      if (outcome === "partial") assert.equal(first.created, 1)
+      else assert.equal(first.uncertain, true)
+      assert.equal(attempts, 1)
+    }
+    assert.equal(resolves, 1)
+    assert.equal(releases, 1)
+  }
+})

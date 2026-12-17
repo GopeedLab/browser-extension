@@ -924,7 +924,7 @@ export function openPicker(
             <Icon name="close" />
           </button>
         </header>
-        {finished && (
+        {message && (
           <div className="notice" role={success ? "status" : "alert"}>
             <span aria-hidden="true">{success ? "✓" : "!"}</span>
             {message}
@@ -965,7 +965,12 @@ export function openPicker(
       preview = reply.preview
       return render()
     }
-    if (reply.error) return finish(reply.uncertain ? t("unknown") : reply.error)
+    if (reply.uncertain) return finish(t("unknown"))
+    if (reply.retryable && submitting) {
+      submitting = false
+      return render(reply.error || t("createFailed"))
+    }
+    if (reply.error) return finish(reply.error)
     if (!submitting || !reply.requested) return finish(t("unknown"))
     if (reply.created !== reply.requested) return finish(t("partial"))
     finish(t("created"), true)

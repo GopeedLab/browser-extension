@@ -242,6 +242,9 @@
   "anchor_creating": {
     "message": "Creating tasks…"
   },
+  "anchor_createFailed": {
+    "message": "No tasks added. Try downloading again."
+  },
   "anchor_created": {
     "message": "Tasks added to Gopeed"
   },
