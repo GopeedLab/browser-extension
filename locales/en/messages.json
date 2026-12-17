@@ -236,6 +236,9 @@
   "anchor_resolving": {
     "message": "Looking up available files…"
   },
+  "anchor_preview": {
+    "message": "Preview cover"
+  },
   "anchor_creating": {
     "message": "Creating tasks…"
   },

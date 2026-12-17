@@ -47,21 +47,112 @@ function Icon({ name }: { name: keyof typeof glyphs }) {
   )
 }
 
-function Poster({ url }: { url?: string }) {
+function Poster({ url, label }: { url?: string; label: string }) {
   const [failed, setFailed] = useState(false)
-  return url && !failed ? (
-    <img
-      className="poster"
-      alt=""
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      src={url}
-      onError={() => setFailed(true)}
-    />
-  ) : (
-    <span className="file-icon">
-      <Icon name="file" />
-    </span>
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const preview = useRef<HTMLImageElement>(null)
+  const timer = useRef<number>()
+  const cancelHover = () => {
+    clearTimeout(timer.current)
+    timer.current = undefined
+  }
+  useEffect(() => cancelHover, [])
+  useEffect(() => {
+    const panel = preview.current
+    const button = trigger.current
+    if (!open || !panel || !button) return
+    const rect = button.getBoundingClientRect()
+    const dialog = button.closest("dialog")!.getBoundingClientRect()
+    // Keep the file name, controls and header visible whenever the page has room.
+    const side = Math.min(320, dialog.left - 24)
+    if (side >= 240) {
+      panel.style.width = side + "px"
+      panel.style.left = dialog.left - side - 12 + "px"
+      panel.style.top =
+        Math.max(12, Math.min(rect.top - 50, innerHeight - 312)) + "px"
+    } else {
+      const top = dialog.top >= 240 ? dialog.top : rect.top
+      const above = top - 20
+      const below = innerHeight - rect.bottom - 20
+      const up = above >= Math.min(240, below)
+      panel.style.maxHeight =
+        Math.max(0, Math.min(300, up ? above : below)) + "px"
+      panel.style.left =
+        Math.max(12, Math.min(rect.left, innerWidth - 332)) + "px"
+      if (up) panel.style.bottom = innerHeight - top + 8 + "px"
+      else panel.style.top = rect.bottom + 8 + "px"
+    }
+    const dismiss = () => setOpen(false)
+    const scroller = button.closest(".body")
+    panel.addEventListener("beforetoggle", (e) => {
+      if ((e as ToggleEvent).newState === "closed") dismiss()
+    })
+    panel.showPopover()
+    scroller?.addEventListener("scroll", dismiss)
+    window.addEventListener("resize", dismiss)
+    return () => {
+      scroller?.removeEventListener("scroll", dismiss)
+      window.removeEventListener("resize", dismiss)
+    }
+  }, [open])
+  if (!url || failed)
+    return (
+      <span className="file-icon">
+        <Icon name="file" />
+      </span>
+    )
+  return (
+    <>
+      <button
+        className="poster-trigger"
+        type="button"
+        ref={trigger}
+        aria-label={label}
+        aria-expanded={open}
+        onPointerMove={(e) => {
+          // Scrolling can fire pointerenter on every row under a stationary cursor.
+          if (
+            e.pointerType !== "mouse" ||
+            open ||
+            timer.current ||
+            !(e.movementX || e.movementY)
+          )
+            return
+          timer.current = window.setTimeout(() => {
+            timer.current = undefined
+            setOpen(true)
+          }, 220)
+        }}
+        onPointerLeave={(e) => {
+          cancelHover()
+          if (e.pointerType === "mouse") setOpen(false)
+        }}
+        onClick={(e) => {
+          cancelHover()
+          setOpen(e.detail > 0 || !open)
+        }}>
+        <img
+          className="poster"
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          src={url}
+          onError={() => setFailed(true)}
+        />
+      </button>
+      {open && (
+        <img
+          ref={preview}
+          {...{ popover: "auto" }}
+          className="poster-preview"
+          alt=""
+          referrerPolicy="no-referrer"
+          src={url}
+          onError={() => setOpen(false)}
+        />
+      )}
+    </>
   )
 }
 
@@ -513,6 +604,7 @@ export function FilePicker({
   t: Translate
 }) {
   const { files, options = [] } = preview
+  const [creating, setCreating] = useState(false)
   const [selection, setSelection] = useState(() => files.map(() => true))
   const [batch, setBatch] = useState(() => initialValues(options))
   const [edits, setEdits] = useState<Record<number, Values>>({})
@@ -562,7 +654,8 @@ export function FilePicker({
     setEdits({ ...edits, [index]: overrides })
   }
   function confirm() {
-    if (!valid) return
+    if (!valid || creating) return
+    setCreating(true)
     submit({
       batch,
       files: files.flatMap((_, index) =>
@@ -622,15 +715,20 @@ export function FilePicker({
     }))
     return (
       <div key={i} className="file-row">
-        <label className="name" title={name}>
+        <div className="name">
           <input
             type="checkbox"
+            id={"file-" + i}
             checked={!!selection[i]}
             aria-label={name}
             onChange={(e) => toggle([i], e.target.checked)}
           />
-          <Poster url={file.thumbnail} />
-          <strong className="file-text" dir="auto">
+          <Poster url={file.thumbnail} label={t("preview") + " · " + name} />
+          <label
+            className="file-text"
+            title={name}
+            dir="auto"
+            htmlFor={"file-" + i}>
             {name}
             {file.error && (
               <span className="error" role="alert">
@@ -638,8 +736,8 @@ export function FilePicker({
                 · {file.error}
               </span>
             )}
-          </strong>
-        </label>
+          </label>
+        </div>
         {selection[i] && fields.length > 0 ? (
           <Options t={t} fields={fields} />
         ) : (
@@ -685,7 +783,11 @@ export function FilePicker({
   ).length
   return (
     <>
-      <div className="body">{grouped ? renderFolder(tree) : renderFile(0)}</div>
+      <div
+        className={grouped ? "body" : "body single"}
+        {...(creating ? { inert: "" } : {})}>
+        {grouped ? renderFolder(tree) : renderFile(0)}
+      </div>
       <footer>
         {multiple && (
           <div className="summary" aria-live="polite">
@@ -699,26 +801,30 @@ export function FilePicker({
             )}
           </div>
         )}
-        <button className="cancel" onClick={close}>
+        <button className="cancel" disabled={creating} onClick={close}>
           {t("cancel")}
         </button>
         <button
           className="primary"
           aria-label={
-            multiple
+            creating
+              ? t("creating")
+              : multiple
               ? t("download") + " (" + chosen.length + ")"
               : t("download")
           }
           onClick={(e) => {
             if (e.isTrusted) confirm()
           }}
-          disabled={!valid}>
-          {t("download")}
+          disabled={!valid || creating}>
+          {creating ? <span className="spinner" /> : t("download")}
         </button>
       </footer>
     </>
   )
 }
+
+let lastNotice: HTMLElement | undefined
 
 export function openPicker(
   catalog: Catalog,
@@ -770,6 +876,9 @@ export function openPicker(
     20000
   )
   function close() {
+    finish(false)
+  }
+  function finish(success: boolean) {
     if (closed) return
     closed = true
     system.removeEventListener("change", applyTheme)
@@ -777,13 +886,29 @@ export function openPicker(
     port.disconnect()
     dialog.close()
     root.unmount()
-    host.remove()
+    dialog.remove()
     onClose()
+    if (!success) {
+      host.remove()
+      return
+    }
+    // Release modality, focus and the resolver port before showing feedback.
+    const toast = document.createElement("div")
+    toast.className = "success"
+    toast.dataset.theme = dialog.dataset.theme
+    toast.setAttribute("role", "status")
+    toast.textContent = t("created")
+    lastNotice?.remove()
+    lastNotice = host
+    shadow.append(toast)
+    setTimeout(() => {
+      host.remove()
+      if (lastNotice === host) lastNotice = undefined
+    }, 2200)
   }
   function submit(selection: Selection) {
     if (submitting || finished) return
     submitting = true
-    render(t("creating"))
     port.postMessage({ action: "create", selection })
   }
   function render(status: string, preview?: Preview, error = false) {
@@ -834,10 +959,7 @@ export function openPicker(
       render(reply.uncertain ? t("unknown") : reply.error, undefined, true)
     else if (reply.created !== reply.requested)
       render(t("partial"), undefined, true)
-    else {
-      render(t("created"))
-      setTimeout(close, 1600)
-    }
+    else return finish(true)
     port.disconnect()
   })
   port.onDisconnect.addListener(() => {

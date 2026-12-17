@@ -218,6 +218,9 @@
   "anchor_more": {
     "message": "Weitere Optionen"
   },
+  "anchor_preview": {
+    "message": "Titelbild vergrößern"
+  },
   "anchor_provider": {
     "message": "Unterstützt durch die Erweiterung $extension$",
     "placeholders": {

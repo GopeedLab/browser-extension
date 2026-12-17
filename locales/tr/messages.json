@@ -218,6 +218,9 @@
   "anchor_more": {
     "message": "Diğer seçenekler"
   },
+  "anchor_preview": {
+    "message": "Kapağı önizle"
+  },
   "anchor_provider": {
     "message": "$extension$ uzantısı tarafından sağlanır",
     "placeholders": {

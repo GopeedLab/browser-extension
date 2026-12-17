@@ -218,6 +218,9 @@
   "anchor_more": {
     "message": "Más opciones"
   },
+  "anchor_preview": {
+    "message": "Ver portada"
+  },
   "anchor_provider": {
     "message": "Con tecnología de la extensión $extension$",
     "placeholders": {

@@ -64,7 +64,10 @@ dialog[data-theme="dark"] {
   --on-primary: #18181b;
   box-shadow: 0 22px 72px #0006;
 }
-dialog:has(.tree, .fields) {
+dialog:has(.single) {
+  width: min(680px, calc(100vw - 32px));
+}
+dialog:has(.tree) {
   width: min(860px, calc(100vw - 32px));
 }
 dialog[open] {
@@ -251,6 +254,32 @@ button.close {
 .name {
   padding-block: 10px;
   gap: 12px;
+}
+@media (min-width: 600px) {
+  .single .poster {
+    width: 72px;
+    height: 44px;
+  }
+}
+.poster-trigger {
+  cursor: zoom-in;
+  flex: none;
+  overflow: hidden;
+}
+.poster-preview {
+  position: fixed;
+  inset: auto;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(300px, calc(100dvh - 24px));
+  height: auto;
+  object-fit: contain;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 8px 36px #0004;
+  pointer-events: none;
 }
 .poster,
 .file-icon {
@@ -572,6 +601,72 @@ button.primary:hover:not(:disabled) {
   background: var(--primary-hover);
   color: var(--on-primary);
 }
+.primary:disabled:has(.spinner) {
+  opacity: 1;
+}
+.primary .spinner {
+  width: 16px;
+  height: 16px;
+  border-color: transparent;
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+}
+.success {
+  position: fixed;
+  z-index: 2147483647;
+  inset-inline: 0;
+  bottom: max(32px, env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 14px;
+  padding: 13px 18px;
+  color: #191c1d;
+  background: white;
+  box-shadow:
+    0 4px 24px #0003,
+    0 1px 4px #0001;
+  font:
+    500 14px/1.4 system-ui,
+    sans-serif;
+  pointer-events: none;
+}
+.success[data-theme="dark"] {
+  background: #202124;
+  color: #fafafa;
+}
+.success::before {
+  content: "✓";
+  flex: none;
+  text-align: center;
+  font:
+    bold 14px/20px system-ui,
+    sans-serif;
+  width: 20px;
+  border-radius: 50%;
+  background: #79d887;
+  color: #103b19;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .success {
+    animation: confirm-task 2.2s both;
+  }
+  @keyframes confirm-task {
+    0%,
+    100% {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    8%,
+    90% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
 .status {
   min-height: 144px;
   flex-direction: column;
@@ -638,7 +733,8 @@ button.primary:hover:not(:disabled) {
 }
 @media (max-width: 540px) {
   dialog,
-  dialog:has(.tree, .fields) {
+  dialog:has(.tree),
+  dialog:has(.single) {
     --pad: 12px;
     width: calc(100vw - 20px);
     max-height: 92dvh;

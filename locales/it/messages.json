@@ -218,6 +218,9 @@
   "anchor_more": {
     "message": "Altre opzioni"
   },
+  "anchor_preview": {
+    "message": "Anteprima copertina"
+  },
   "anchor_provider": {
     "message": "Funzionalità fornita dall’estensione $extension$",
     "placeholders": {

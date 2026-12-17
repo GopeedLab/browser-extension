@@ -218,6 +218,9 @@
   "anchor_more": {
     "message": "Mais opções"
   },
+  "anchor_preview": {
+    "message": "Visualizar capa"
+  },
   "anchor_provider": {
     "message": "Recurso fornecido pela extensão $extension$",
     "placeholders": {

@@ -218,6 +218,9 @@
   "anchor_more": {
     "message": "Інші параметри"
   },
+  "anchor_preview": {
+    "message": "Перегляд обкладинки"
+  },
   "anchor_provider": {
     "message": "Надається розширенням $extension$",
     "placeholders": {

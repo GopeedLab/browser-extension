@@ -236,6 +236,9 @@
   "anchor_resolving": {
     "message": "正在解析可下載的檔案…"
   },
+  "anchor_preview": {
+    "message": "預覽封面"
+  },
   "anchor_creating": {
     "message": "正在建立任務…"
   },

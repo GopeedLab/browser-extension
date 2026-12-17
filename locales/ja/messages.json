@@ -218,6 +218,9 @@
   "anchor_more": {
     "message": "その他のオプション"
   },
+  "anchor_preview": {
+    "message": "カバーをプレビュー"
+  },
   "anchor_provider": {
     "message": "拡張機能「$extension$」が提供",
     "placeholders": {

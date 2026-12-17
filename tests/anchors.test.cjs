@@ -56,6 +56,10 @@ test("every language gets a provider sentence and leaves the supplied title inta
       catalogs["~locales/" + code + "/messages.json"].default
     assert.ok(anchor_download.message)
     assert.ok(getMessage(code, "anchor_more"))
+    assert.ok(
+      catalogs["~locales/" + code + "/messages.json"].default.anchor_preview
+        .message
+    )
     assert.equal(
       getMessage(code, "anchor_provider", name),
       anchor_provider.message.replace("$extension$", () => name)
@@ -155,6 +159,7 @@ test("compact controls stay beside the file and overflow is reachable through Mo
   }
   const file = {
     name: "episode.mp4",
+    thumbnail: "https://example.org/cover.jpg",
     options: [
       audio,
       quality,
@@ -175,6 +180,12 @@ test("compact controls stay beside the file and overflow is reachable through Mo
   )
   assert.equal(markup.match(/role="switch" aria-checked="false"/g)?.length, 1)
   assert.equal(markup.match(/<select /g)?.length, 2)
+  assert.match(
+    markup,
+    /class="poster-trigger" type="button" aria-label="preview · episode.mp4"/
+  )
+  assert.match(markup, /<label class="file-text"[^>]*for="file-0"/)
+  assert.doesNotMatch(markup, /class="poster-preview"/)
   assert.match(
     markup,
     /class="multi" aria-label="Captions" aria-expanded="false"/
