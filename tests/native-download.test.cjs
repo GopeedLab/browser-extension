@@ -104,6 +104,7 @@ function setup({
   }
   let storageReads = 0
   const modules = {
+    "~background/anchors": { registerAnchors: () => () => {} },
     "~background/gopeed-api": { registerGopeedApi() {} },
     "~util/gopeed-sdk": class {
       async createTask() {

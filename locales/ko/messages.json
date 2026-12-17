@@ -211,5 +211,19 @@
   },
   "language_settings": {
     "message": "언어"
+  },
+  "anchor_download": {
+    "message": "다운로드"
+  },
+  "anchor_more": {
+    "message": "추가 옵션"
+  },
+  "anchor_provider": {
+    "message": "$extension$ 확장 프로그램에서 제공",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

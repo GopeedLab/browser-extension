@@ -211,5 +211,19 @@
   },
   "language_settings": {
     "message": "Dil"
+  },
+  "anchor_download": {
+    "message": "İndir"
+  },
+  "anchor_more": {
+    "message": "Diğer seçenekler"
+  },
+  "anchor_provider": {
+    "message": "$extension$ uzantısı tarafından sağlanır",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

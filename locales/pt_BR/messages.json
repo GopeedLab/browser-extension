@@ -211,5 +211,19 @@
   },
   "language_settings": {
     "message": "Idioma"
+  },
+  "anchor_download": {
+    "message": "Baixar"
+  },
+  "anchor_more": {
+    "message": "Mais opções"
+  },
+  "anchor_provider": {
+    "message": "Recurso fornecido pela extensão $extension$",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

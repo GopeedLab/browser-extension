@@ -1,6 +1,7 @@
 import type { CreateTaskWithRequest } from "@gopeed/types"
 
 import Client, { type RestRequest } from "~util/gopeed-sdk"
+import { onReply } from "~util/port-reply"
 
 export interface AppEvent {
   type: string
@@ -51,22 +52,24 @@ async function call<T>(command: BridgeCommand): Promise<T> {
       : "transport"
   type Reply = { ok: boolean; value?: T; kind?: FailureKind; message?: string }
   const reply = await new Promise<Reply>((resolve, reject) => {
+    let port: chrome.runtime.Port
     try {
-      chrome.runtime.sendMessage(
-        { name: "gopeed-rest", command },
-        (response) => {
-          const error = chrome.runtime.lastError
-          if (error)
-            reject(
-              new ConnectionError(
-                lostReply,
-                error.message ?? "Gopeed connection unavailable"
-              )
-            )
-          else resolve(response)
-        }
-      )
+      port = chrome.runtime.connect({ name: "gopeed-rest" })
+      port.onDisconnect.addListener(() => {
+        reject(
+          new ConnectionError(
+            lostReply,
+            chrome.runtime.lastError?.message ?? "Gopeed connection unavailable"
+          )
+        )
+      })
+      onReply(port, (response) => {
+        resolve(response)
+        port.disconnect()
+      })
+      port.postMessage(command)
     } catch (error) {
+      port?.disconnect()
       reject(new ConnectionError("transport", (error as Error).message))
     }
   })

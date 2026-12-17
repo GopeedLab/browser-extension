@@ -69,6 +69,7 @@
       }
     ],
     "permissions": [
+      "cookies",
       "downloads",
       "webRequest",
       "nativeMessaging",
@@ -78,6 +79,7 @@
     "overrides": {
       "firefox": {
         "permissions": [
+          "cookies",
           "downloads",
           "webRequest",
           "webRequestBlocking",

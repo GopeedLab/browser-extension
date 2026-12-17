@@ -25,6 +25,12 @@
 
 Basicly, this extension is **ready to use**, you don't need to do any settings, just make sure you have installed `Gopeed`.
 
+### Download buttons on web pages
+
+With browser downloads enabled, the extension sends the origin and full path of each eligible top-level HTTP(S) page to the selected Gopeed service to find matching buttons. This happens before you click, including when you use a remote server or no button matches. Paths may contain private information. Exclude sensitive sites in settings. Matching omits the query, fragment, and site credentials.
+
+Click a button to resolve the full link with the extension named in its tooltip. If that extension cannot resolve the link, Gopeed reports an error. The browser provides the page's user agent. Only a button that requests cookies can receive applicable same-origin cookies over a local or trusted HTTPS connection.
+
 ### Remote Download
 
 The extension supports pushing tasks to the `Gopeed server` for downloading. If you have deployed the `web` or `docker` version, you can configure the remote download server through the extension.

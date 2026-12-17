@@ -1,0 +1,867 @@
+import styles from "data-text:~components/download-picker.css"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createRoot } from "react-dom/client"
+
+import { getMessage, type Language } from "~i18n"
+import type { Settings } from "~options/types"
+import type { MatchedAnchor as Mount } from "~util/anchors"
+import {
+  compatible,
+  evaluate,
+  groupFiles,
+  initialValues,
+  supports,
+  validateBatch,
+  type FieldState,
+  type FileGroup,
+  type Preview,
+  type Selection,
+  type Value,
+  type Values
+} from "~util/download-options"
+import { onReply } from "~util/port-reply"
+
+export interface Catalog {
+  scope: string
+  mounts: Mount[]
+  language: Language
+  theme: Settings["theme"]
+}
+
+type Translate = (key: string) => string
+
+const glyphs = {
+  close: "M6 6l12 12M18 6 6 18",
+  down: "m6 9 6 6 6-6",
+  folder:
+    "M3 6a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h19",
+  file: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM14 3v6h6M8 13h8M8 17h5",
+  reset: "M3 10a9 9 0 1 1 2.4 8.1M3 4v6h6"
+}
+
+function Icon({ name }: { name: keyof typeof glyphs }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={"icon " + name}>
+      <path d={glyphs[name]} />
+    </svg>
+  )
+}
+
+function Poster({ url }: { url?: string }) {
+  const [failed, setFailed] = useState(false)
+  return url && !failed ? (
+    <img
+      className="poster"
+      alt=""
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      src={url}
+      onError={() => setFailed(true)}
+    />
+  ) : (
+    <span className="file-icon">
+      <Icon name="file" />
+    </span>
+  )
+}
+
+// Native popovers share the dialog's theme and escape its scroll clipping.
+// The browser handles nested menus, light dismissal, Esc and focus return.
+function Dropdown({
+  label,
+  summary,
+  className,
+  children,
+  invalid,
+  hint
+}: {
+  label: string
+  summary: string
+  className: "multi" | "more"
+  children: ReactNode
+  invalid?: boolean
+  hint?: string
+}) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const button = trigger.current!
+    const panel = menu.current!
+    button.popoverTargetElement = panel
+    function toggle(event: Event) {
+      setOpen((event as ToggleEvent).newState === "open")
+    }
+    panel.addEventListener("beforetoggle", toggle)
+    return () => panel.removeEventListener("beforetoggle", toggle)
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    const button = trigger.current!
+    const panel = menu.current!
+    function position() {
+      const rect = button.getBoundingClientRect()
+      const below = window.innerHeight - rect.bottom - 14
+      const above = rect.top - 14
+      const height = Math.min(panel.scrollHeight, 320)
+      const action = button
+        .closest("dialog")
+        ?.querySelector("footer button")
+        ?.getBoundingClientRect()
+      const coversActions =
+        action &&
+        rect.right > action.left &&
+        rect.bottom + 12 + height > action.top
+      const up =
+        (below < height && above > below) || (coversActions && above >= height)
+      panel.style.maxHeight =
+        Math.max(0, Math.min(320, up ? above : below)) + "px"
+      panel.style.top =
+        (up ? rect.top - panel.offsetHeight - 6 : rect.bottom + 6) + "px"
+      panel.style.left =
+        Math.max(
+          8,
+          Math.min(
+            rect.right - panel.offsetWidth,
+            window.innerWidth - panel.offsetWidth - 8
+          )
+        ) + "px"
+    }
+    position()
+    const observer = new ResizeObserver(position)
+    observer.observe(button)
+    observer.observe(panel)
+    window.addEventListener("resize", position)
+    const scroller = button.closest(".body, .options-menu")
+    const dismiss = () => panel.hidePopover()
+    scroller?.addEventListener("scroll", dismiss)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener("resize", position)
+      scroller?.removeEventListener("scroll", dismiss)
+    }
+  }, [open])
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className={className}
+        aria-label={label}
+        aria-expanded={open}
+        aria-invalid={invalid}
+        title={hint || label}>
+        <span>{summary}</span>
+        <Icon name="down" />
+      </button>
+      <div
+        {...{ popover: "auto" }}
+        ref={menu}
+        role="group"
+        aria-label={label}
+        className={"options-menu " + className + "-menu"}>
+        {open && children}
+      </div>
+    </>
+  )
+}
+
+interface FieldProps {
+  state: FieldState
+  change: (value: Value) => void
+  reset: () => void
+  count?: (value: Value) => string
+  followsBatch?: boolean
+}
+
+function OptionField({
+  state,
+  change,
+  reset,
+  count,
+  followsBatch,
+  expanded,
+  t
+}: FieldProps & { t: Translate; expanded?: boolean }) {
+  const { field, value, choices, source, valid } = state
+  const required = field.required && !count
+  const empty = value == null || (Array.isArray(value) && !value.length)
+  const title = field.title + (required && empty ? " *" : "")
+  const placeholder = count ? t("default") : t("choose")
+  const selected = Array.isArray(value) ? value : []
+  const editable = count ? value != null : source === "override"
+  // A second click already restores a two-state switch to its file default.
+  const reversible =
+    field.type === "boolean" && !count && !followsBatch && field.value != null
+  const resetTitle = count
+    ? t("default")
+    : followsBatch
+    ? t("follows")
+    : t("reset")
+  const select = field.type !== "boolean" && !!field.options?.length
+  const selectedLabels = field.multiple
+    ? choices
+        .filter(
+          ({ value }) => typeof value !== "boolean" && selected.includes(value)
+        )
+        .map((item) => item.label)
+    : []
+  const error = !valid
+    ? t("invalid")
+    : source === "unavailable"
+    ? t("fallback")
+    : ""
+  const index = choices.findIndex((item) => item.value === value)
+  return (
+    <div className={"field " + source} title={error || field.description}>
+      {field.type !== "boolean" &&
+        (!select || (expanded && !field.multiple)) && (
+          <span className="field-heading">{title}</span>
+        )}
+      {editable && !select && !(reversible && value !== field.value) && (
+        <button
+          type="button"
+          className="reset"
+          aria-label={resetTitle}
+          title={resetTitle}
+          onClick={(event) => {
+            // The reset button disappears. Keep keyboard focus in the dialog.
+            event.currentTarget.parentElement
+              ?.querySelector<HTMLElement>('select, input, [role="switch"]')
+              ?.focus({ preventScroll: true })
+            reset()
+          }}>
+          <Icon name="reset" />
+        </button>
+      )}
+      {field.type === "boolean" ? (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={value === true}
+          aria-invalid={!valid}
+          className="toggle"
+          onClick={() => {
+            const next = value !== true
+            if (reversible && next === field.value) reset()
+            else change(next)
+          }}>
+          <span>{title}</span>
+          <span className="track" aria-hidden="true" />
+        </button>
+      ) : field.multiple ? (
+        <Dropdown
+          className="multi"
+          summary={
+            selectedLabels.length
+              ? title + " · " + selectedLabels.join(", ")
+              : title
+          }
+          label={title}
+          invalid={!valid}
+          hint={error || [title, ...selectedLabels].join(" · ")}>
+          {choices.map(
+            ({ value: item, label }, i) =>
+              typeof item !== "boolean" && (
+                <label key={i}>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(item)}
+                    onChange={(e) => {
+                      const next = e.target.checked
+                        ? [...selected, item]
+                        : selected.filter((v) => v !== item)
+                      change(count && !next.length ? null : next)
+                    }}
+                  />
+                  {label}
+                  {count?.([item])}
+                </label>
+              )
+          )}
+          {editable && (
+            <button type="button" onClick={reset}>
+              {resetTitle}
+            </button>
+          )}
+        </Dropdown>
+      ) : field.options?.length ? (
+        <div className="select">
+          <select
+            aria-label={title}
+            aria-required={required}
+            aria-invalid={!valid}
+            title={
+              error ||
+              [
+                field.title,
+                choices[index]?.label,
+                source === "batch" && t("follows")
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            }
+            value={index}
+            onChange={(e) => {
+              if (e.target.value === "reset") reset()
+              else change(choices[Number(e.target.value)]?.value ?? null)
+            }}>
+            {index < 0 && (
+              <option value={-1} disabled>
+                {title}
+              </option>
+            )}
+            {editable && <option value="reset">{resetTitle}</option>}
+            {!required && !count && index >= 0 && (
+              <option value={-1}>{placeholder}</option>
+            )}
+            {choices.map((item, i) => (
+              <option key={i} value={i}>
+                {item.label}
+                {count?.(item.value)}
+              </option>
+            ))}
+          </select>
+          <Icon name="down" />
+        </div>
+      ) : (
+        <input
+          aria-label={title}
+          aria-required={required}
+          aria-invalid={!valid}
+          type={field.type === "number" ? "number" : "text"}
+          step={field.type === "number" ? "any" : undefined}
+          value={value == null ? "" : String(value)}
+          placeholder={placeholder}
+          onChange={(e) =>
+            change(
+              !e.target.value
+                ? null
+                : field.type === "number"
+                ? e.target.valueAsNumber
+                : e.target.value
+            )
+          }
+        />
+      )}
+      {error && <small className={valid ? "notice" : "error"}>{error}</small>}
+    </div>
+  )
+}
+
+// Reserve a stable budget by control type. Changing a value or typing a
+// longer name must not move the active control into or out of the menu.
+function priority({ state: { field } }: FieldProps) {
+  if (field.type === "boolean") return 1
+  return field.options?.length ? 0 : 2
+}
+
+function controlWidth({ state: { field } }: FieldProps) {
+  if (field.type === "boolean") return 128
+  if (field.multiple) return 136
+  return field.options?.length ? 92 : 168
+}
+
+const gap = 8
+const moreWidth = 58
+const maxWidth = 400
+
+function Options({ fields, t }: { fields: FieldProps[]; t: Translate }) {
+  const row = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(maxWidth)
+  const measure = fields.length > 1
+  useEffect(() => {
+    if (!measure) return
+    // Measure the available space independently of the visible controls.
+    // Otherwise a collapsed menu can keep the row too narrow to expand again.
+    const element = row.current!
+    const observer = new ResizeObserver(() => {
+      const limit = parseFloat(getComputedStyle(element).maxWidth)
+      if (Number.isFinite(limit)) setWidth(limit)
+    })
+    observer.observe(element.parentElement!)
+    return () => observer.disconnect()
+  }, [measure])
+  if (!fields.length) return null
+
+  const controls = [...fields].sort((a, b) => priority(a) - priority(b))
+  let used = 0
+  const overflow = controls.findIndex((control, index) => {
+    const next = used + controlWidth(control)
+    const reserve = index + 1 < controls.length ? gap + moreWidth : 0
+    if (measure && next + reserve > width) return true
+    used = next + gap
+    return false
+  })
+  const visible = overflow < 0 ? controls : controls.slice(0, overflow)
+  const extra = controls.slice(visible.length)
+  const warning = extra.some(({ state }) => !state.valid)
+  const label = fields[0].count ? t("batch") : t("options")
+  return (
+    <div
+      className="fields"
+      role="group"
+      aria-label={label}
+      ref={row}
+      style={{
+        maxWidth: `min(${measure ? maxWidth : 200}px, var(--available))`,
+        gap
+      }}>
+      {visible.map((props) => (
+        <OptionField {...props} key={props.state.field.name} t={t} />
+      ))}
+      {!!extra.length && (
+        <Dropdown
+          className="more"
+          summary={"+" + extra.length}
+          invalid={warning}
+          label={t("more") + " (" + extra.length + ")"}
+          hint={extra.map(({ state }) => state.field.title).join(" · ")}>
+          {extra.map((props) => (
+            <OptionField
+              {...props}
+              key={props.state.field.name}
+              t={t}
+              expanded
+            />
+          ))}
+        </Dropdown>
+      )}
+    </div>
+  )
+}
+
+function Folder({
+  name,
+  checked,
+  total,
+  change,
+  t,
+  root,
+  children,
+  actions
+}: {
+  name: string
+  checked: number
+  total: number
+  change: (enabled: boolean) => void
+  t: Translate
+  root?: boolean
+  children: ReactNode
+  actions?: ReactNode
+}) {
+  const [open, setOpen] = useState(true)
+  function toggle() {
+    setOpen(!open)
+  }
+  const empty = total === 0
+  return (
+    <section
+      className={root ? "tree" : "folder"}
+      role="group"
+      aria-label={name}>
+      <div className="folder-row">
+        <div className="folder-name">
+          <input
+            type="checkbox"
+            aria-label={root ? t("all") : name}
+            disabled={empty}
+            checked={!empty && checked === total}
+            ref={(node) => {
+              if (node) node.indeterminate = checked > 0 && checked < total
+            }}
+            onChange={(e) => change(e.target.checked)}
+          />
+          <button
+            className="folder-text"
+            aria-label={(open ? t("collapse") : t("expand")) + " " + name}
+            title={name}
+            disabled={empty}
+            onClick={toggle}
+            aria-expanded={open}>
+            {!root && <Icon name="folder" />}
+            <span role="heading" aria-level={3}>
+              {name}
+            </span>
+            <Icon name="down" />
+          </button>
+        </div>
+        {empty ? (
+          <small className="empty-folder">{t("emptyFolder")}</small>
+        ) : (
+          actions
+        )}
+      </div>
+      {open && <div className="children">{children}</div>}
+    </section>
+  )
+}
+
+export function FilePicker({
+  preview,
+  refresh,
+  submit,
+  close,
+  t
+}: {
+  preview: Preview
+  refresh?: (selection: Selection) => Promise<Preview["files"]>
+  submit: (selection: Selection) => void
+  close: () => void
+  t: Translate
+}) {
+  const { files, options = [] } = preview
+  const [selection, setSelection] = useState(() => files.map(() => true))
+  const [batch, setBatch] = useState(() => initialValues(options))
+  const [edits, setEdits] = useState<Record<number, Values>>({})
+  const snapshot = useMemo(
+    () => ({
+      batch,
+      files: files.map((_, index) => ({ index, overrides: edits[index] ?? {} }))
+    }),
+    [batch, edits, files]
+  )
+  const [confirmed, setConfirmed] = useState({ snapshot, files })
+  const last = useRef(snapshot)
+  useEffect(() => {
+    if (!preview.dynamic || !refresh || last.current === snapshot) return
+    let stale = false
+    const timer = setTimeout(async () => {
+      last.current = snapshot
+      const files = await refresh(snapshot)
+      if (!stale) setConfirmed({ snapshot, files })
+    }, 100)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [snapshot, preview.dynamic, refresh])
+  const displayed = preview.dynamic ? confirmed.files : files
+  const rows = displayed.map((file, index) => {
+    const local = evaluate(file, options, batch, edits[index] ?? {})
+    if (!preview.dynamic) return local
+    const effective = evaluate(file, [], {}, {})
+    if (file.error) effective.valid = false
+    effective.states.forEach((state, i) => {
+      state.source = local.states[i].source
+    })
+    return effective
+  })
+  const chosen = rows.filter((_, i) => selection[i])
+  const valid =
+    (!preview.dynamic || confirmed.snapshot === snapshot) &&
+    chosen.length > 0 &&
+    chosen.every((row) => row.valid) &&
+    validateBatch(options, batch)
+  function update(index: number, name: string, value?: Value) {
+    const overrides = { ...edits[index] }
+    if (value === undefined) delete overrides[name]
+    else overrides[name] = value
+    setEdits({ ...edits, [index]: overrides })
+  }
+  function confirm() {
+    if (!valid) return
+    submit({
+      batch,
+      files: files.flatMap((_, index) =>
+        selection[index] ? [{ index, overrides: edits[index] ?? {} }] : []
+      )
+    })
+  }
+  const tree = useMemo(() => groupFiles(preview), [preview])
+  const multiple = files.length > 1
+  const grouped = multiple || options.length > 0 || !!files[0]?.path
+  const batchFields: FieldProps[] = options.flatMap((field) => {
+    const matching = chosen.flatMap((row) =>
+      row.states.filter((s) => compatible(s.field, field))
+    )
+    if (chosen.length && !matching.length) return []
+    const declared = files.filter(
+      (file, i) =>
+        selection[i] && file.options?.some((s) => compatible(s, field))
+    ).length
+    const change = (value: Value) => setBatch({ ...batch, [field.name]: value })
+    return {
+      state: {
+        field,
+        value: batch[field.name] ?? null,
+        choices: field.options ?? [],
+        source: "default",
+        valid: true
+      },
+      count: (value: Value) =>
+        declared
+          ? " (" +
+            matching.filter((s) => supports(s, value)).length +
+            "/" +
+            declared +
+            ")"
+          : "",
+      change,
+      reset: () => change(null)
+    }
+  })
+  function toggle(indexes: number[], checked: boolean) {
+    const next = [...selection]
+    for (const index of indexes) next[index] = checked
+    setSelection(next)
+  }
+  function renderFile(i: number) {
+    const file = displayed[i]
+    const row = rows[i]
+    const name = selection[i] ? row.fileName : file.name
+    const fields = row.states.map((state) => ({
+      state,
+      followsBatch:
+        batch[state.field.name] != null &&
+        options.some((field) => compatible(state.field, field)),
+      change: (v: Value) => update(i, state.field.name, v),
+      reset: () => update(i, state.field.name)
+    }))
+    return (
+      <div key={i} className="file-row">
+        <label className="name" title={name}>
+          <input
+            type="checkbox"
+            checked={!!selection[i]}
+            aria-label={name}
+            onChange={(e) => toggle([i], e.target.checked)}
+          />
+          <Poster url={file.thumbnail} />
+          <strong className="file-text" dir="auto">
+            {name}
+            {file.error && (
+              <span className="error" role="alert">
+                {" "}
+                · {file.error}
+              </span>
+            )}
+          </strong>
+        </label>
+        {selection[i] && fields.length > 0 ? (
+          <Options t={t} fields={fields} />
+        ) : (
+          !file.options?.length &&
+          file.size > 0 && (
+            <small className="size">
+              {file.size < 1024
+                ? file.size + " B"
+                : file.size < 1048576
+                ? (file.size / 1024).toFixed(1) + " KB"
+                : (file.size / 1048576).toFixed(1) + " MB"}
+            </small>
+          )
+        )}
+      </div>
+    )
+  }
+  function renderFolder(group: FileGroup): ReactNode {
+    const root = group === tree
+    return (
+      <Folder
+        key={"dir:" + group.path}
+        t={t}
+        name={group.name || t("files")}
+        root={root}
+        total={group.indexes.length}
+        checked={group.indexes.filter((i) => selection[i]).length}
+        change={(checked) => {
+          toggle(group.indexes, checked)
+        }}
+        actions={root && <Options t={t} fields={batchFields} />}>
+        {group.children.map((child) =>
+          typeof child === "number" ? renderFile(child) : renderFolder(child)
+        )}
+      </Folder>
+    )
+  }
+  const follows = chosen.filter((row) =>
+    row.states.some((s) => s.source === "batch")
+  ).length
+  const overrides = chosen.filter((row) =>
+    row.states.some((s) => s.source === "override")
+  ).length
+  return (
+    <>
+      <div className="body">{grouped ? renderFolder(tree) : renderFile(0)}</div>
+      <footer>
+        {multiple && (
+          <div className="summary" aria-live="polite">
+            <span>
+              {t("selected")} <b>{chosen.length}</b> / {files.length}
+            </span>
+            {options.length === 1 && batch[options[0].name] != null && (
+              <small>
+                {t("follows")} {follows} · {t("custom")} {overrides}
+              </small>
+            )}
+          </div>
+        )}
+        <button className="cancel" onClick={close}>
+          {t("cancel")}
+        </button>
+        <button
+          className="primary"
+          aria-label={
+            multiple
+              ? t("download") + " (" + chosen.length + ")"
+              : t("download")
+          }
+          onClick={(e) => {
+            if (e.isTrusted) confirm()
+          }}
+          disabled={!valid}>
+          {t("download")}
+        </button>
+      </footer>
+    </>
+  )
+}
+
+export function openPicker(
+  catalog: Catalog,
+  mount: Mount,
+  url: URL,
+  onClose: () => void
+) {
+  const t = (key: string) => getMessage(catalog.language, "anchor_" + key)
+  const host = document.createElement("div")
+  host.setAttribute("data-gopeed-mount", "")
+  const shadow = host.attachShadow({ mode: "closed" })
+  // Keep typing and selection shortcuts inside the modal on video sites.
+  for (const event of ["keydown", "keyup", "keypress", "click"]) {
+    host.addEventListener(event, (e) => e.stopPropagation())
+  }
+  const style = document.createElement("style")
+  style.textContent = styles
+  const dialog = document.createElement("dialog")
+  const system = window.matchMedia("(prefers-color-scheme: dark)")
+  let theme = catalog.theme
+  function applyTheme() {
+    dialog.dataset.theme =
+      theme === "light" || theme === "dark"
+        ? theme
+        : system.matches
+        ? "dark"
+        : "light"
+  }
+  applyTheme()
+  system.addEventListener("change", applyTheme)
+  dialog.setAttribute("aria-labelledby", "picker-title")
+  shadow.append(style, dialog)
+  document.documentElement.append(host)
+  const root = createRoot(dialog)
+  const port = chrome.runtime.connect({ name: "gopeed-anchor" })
+  let revision = 0
+  let receive: (files: Preview["files"]) => void
+  function refresh(selection: Selection): Promise<Preview["files"]> {
+    return new Promise((resolve) => {
+      receive = resolve
+      port.postMessage({ action: "options", selection, revision: ++revision })
+    })
+  }
+  let closed = false
+  let submitting = false
+  let finished = false
+  const keepAlive = setInterval(
+    () => port.postMessage({ action: "keepAlive" }),
+    20000
+  )
+  function close() {
+    if (closed) return
+    closed = true
+    system.removeEventListener("change", applyTheme)
+    clearInterval(keepAlive)
+    port.disconnect()
+    dialog.close()
+    root.unmount()
+    host.remove()
+    onClose()
+  }
+  function submit(selection: Selection) {
+    if (submitting || finished) return
+    submitting = true
+    render(t("creating"))
+    port.postMessage({ action: "create", selection })
+  }
+  function render(status: string, preview?: Preview, error = false) {
+    if (closed) return
+    root.render(
+      <>
+        <header>
+          <h2 id="picker-title">{t(preview?.name ? "files" : "title")}</h2>
+          <span className="provider" title={mount.title}>
+            {mount.title}
+          </span>
+          <button className="close" aria-label={t("close")} onClick={close}>
+            <Icon name="close" />
+          </button>
+        </header>
+        {preview ? (
+          <FilePicker
+            refresh={refresh}
+            preview={preview}
+            submit={submit}
+            close={close}
+            t={t}
+          />
+        ) : (
+          <div className="status" role="status">
+            {!finished && <div className="spinner" />}
+            <span className={error ? "error" : ""}>{status}</span>
+            {finished && <button onClick={close}>{t("close")}</button>}
+          </div>
+        )}
+      </>
+    )
+  }
+  onReply(port, (reply) => {
+    if (reply.theme) {
+      theme = reply.theme
+      applyTheme()
+      return
+    }
+    if (reply.rows) {
+      if (reply.revision === revision) receive(reply.rows)
+      return
+    }
+    if (reply.preview) return render("", reply.preview)
+    finished = true
+    clearInterval(keepAlive)
+    if (reply.error)
+      render(reply.uncertain ? t("unknown") : reply.error, undefined, true)
+    else if (reply.created !== reply.requested)
+      render(t("partial"), undefined, true)
+    else {
+      render(t("created"))
+      setTimeout(close, 1600)
+    }
+    port.disconnect()
+  })
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError
+    if (finished || closed) return
+    finished = true
+    clearInterval(keepAlive)
+    render(t(submitting ? "unknown" : "lost"), undefined, true)
+  })
+  dialog.addEventListener("cancel", (e) => {
+    e.preventDefault()
+    close()
+  })
+  dialog.addEventListener("close", close)
+  render(t("resolving"))
+  dialog.showModal()
+  port.postMessage({
+    action: "resolve",
+    userAgent: navigator.userAgent,
+    page: location.href,
+    scope: catalog.scope,
+    identity: mount.identity,
+    anchorId: mount.anchor.id,
+    target: mount.anchor.source ? url.href : undefined
+  })
+  return close
+}

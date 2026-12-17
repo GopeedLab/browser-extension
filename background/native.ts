@@ -34,10 +34,8 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>
   chunks?: Map<number, Uint8Array>
   total?: number
-  bytes: number
 }
 
-const MAX_BYTES = 64 * 1024 * 1024
 const CHUNK_BYTES = 512 * 1024
 type Mode = "legacy" | "v2"
 
@@ -49,7 +47,6 @@ export class NativeSession {
   >()
   private queue: Promise<unknown> = Promise.resolve()
   private closed = false
-  private buffered = 0
   private helloId?: string
   private waking?: Promise<void>
   readonly ready: Promise<Mode>
@@ -199,7 +196,7 @@ export class NativeSession {
         )
         if (!id) this.disconnect()
       }, timeout)
-      this.pending.set(id, { resolve, reject, timer, bytes: 0 })
+      this.pending.set(id, { resolve, reject, timer })
       try {
         this.port.postMessage(id ? { ...request, _id: id } : request)
       } catch (error) {
@@ -250,10 +247,9 @@ export class NativeSession {
         if (
           !id ||
           id === this.helloId ||
-          !Number.isInteger(frame.total) ||
+          !Number.isSafeInteger(frame.total) ||
           frame.total < 1 ||
-          frame.total > MAX_BYTES / CHUNK_BYTES ||
-          !Number.isInteger(frame.seq) ||
+          !Number.isSafeInteger(frame.seq) ||
           frame.seq < 0 ||
           frame.seq >= frame.total ||
           typeof frame.data !== "string" ||
@@ -264,26 +260,22 @@ export class NativeSession {
         pending.total = frame.total
         pending.chunks ??= new Map()
         if (pending.chunks.has(frame.seq)) return
-        const bytes = Uint8Array.from(atob(frame.data), (c) => c.charCodeAt(0))
-        if (
-          bytes.length > CHUNK_BYTES ||
-          this.buffered + bytes.length > MAX_BYTES
-        )
-          throw new Error("Native response too large")
+        const binary = atob(frame.data)
+        if (!binary.length || binary.length > CHUNK_BYTES)
+          throw new Error("Invalid native chunk size")
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
         pending.chunks.set(frame.seq, bytes)
-        pending.bytes += bytes.length
-        this.buffered += bytes.length
         if (pending.chunks.size !== pending.total) return
-        const body = new Uint8Array(pending.bytes)
-        let offset = 0
+        // Decode in order, including UTF-8 characters split across frames.
+        // Avoid allocating a second byte array as large as the entire reply.
+        const decoder = new TextDecoder("utf-8", { fatal: true })
+        let body = ""
         for (let i = 0; i < pending.total; i++) {
-          const part = pending.chunks.get(i)!
-          body.set(part, offset)
-          offset += part.length
+          body += decoder.decode(pending.chunks.get(i)!, { stream: true })
+          pending.chunks.delete(i)
         }
-        frame = JSON.parse(
-          new TextDecoder("utf-8", { fatal: true }).decode(body)
-        )
+        frame = JSON.parse(body + decoder.decode())
         if (frame._id !== id) throw new Error("Mismatched native response")
       }
       if (!Number.isInteger(frame?.code))
@@ -298,7 +290,6 @@ export class NativeSession {
     const pending = this.pending.get(id)
     if (!pending) return
     this.pending.delete(id)
-    this.buffered -= pending.bytes
     clearTimeout(pending.timer)
     if (error || reply?.code !== 0) this.panelEvent(id, { type: "closed" })
     if (error) pending.reject(error)

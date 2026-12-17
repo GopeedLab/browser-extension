@@ -211,5 +211,19 @@
   },
   "language_settings": {
     "message": "Мова"
+  },
+  "anchor_download": {
+    "message": "Завантажити"
+  },
+  "anchor_more": {
+    "message": "Інші параметри"
+  },
+  "anchor_provider": {
+    "message": "Надається розширенням $extension$",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

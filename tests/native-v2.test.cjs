@@ -84,28 +84,30 @@ function fixture() {
     return exports
   }
   const native = load("background/native")
+  const { onReply } = load("util/port-reply")
   modules["~util/gopeed-sdk"] = load(
     "node_modules/@gopeed/sdk-source/packages/gopeed-rest/src/index"
   )
   const { getGopeedClient } = load("util/gopeed-client")
-  load("background/gopeed-api").registerGopeedApi(async () => settings)
+  const connect = load("background/gopeed-api").registerGopeedApi(
+    async () => settings
+  )
   const bridge = (command, url = runtime.getURL("popup.html")) =>
-    new Promise((resolve) =>
-      runtime.onMessage.emit(
-        { name: "gopeed-rest", command },
-        { id: runtime.id, url },
-        resolve
-      )
-    )
-  runtime.sendMessage = ({ command }, callback) => {
-    bridge(command).then(callback)
-  }
-  runtime.connect = ({ name }) => {
+    new Promise((resolve) => {
+      const port = runtime.connect({ name: "gopeed-rest" }, url)
+      port.onDisconnect.addListener(() => resolve({ ok: false }))
+      onReply(port, (message) => {
+        resolve(message)
+        port.disconnect()
+      })
+      port.postMessage(command)
+    })
+  runtime.connect = ({ name }, url = runtime.getURL("popup.html")) => {
     const makePort = () => ({ name, onMessage: event(), onDisconnect: event() })
     const page = makePort()
     const background = makePort()
     let connected = true
-    background.sender = { id: runtime.id, url: runtime.getURL("popup.html") }
+    background.sender = { id: runtime.id, url }
     for (const [own, other] of [
       [page, background],
       [background, page]
@@ -122,10 +124,10 @@ function fixture() {
         queueMicrotask(() => other.onDisconnect.emit())
       }
     }
-    runtime.onConnect.emit(background)
+    queueMicrotask(() => runtime.onConnect.emit(background))
     return page
   }
-  return { native, ports, timers, bridge, settings, getGopeedClient }
+  return { native, ports, timers, bridge, settings, getGopeedClient, connect }
 }
 
 function reply(port, request, data, code = 0) {
@@ -141,6 +143,42 @@ async function negotiate(h) {
   reply(port, port.messages[0], v2)
   return { session: await first, port }
 }
+
+test("browser anchor discovery is a passive v2 read pinned to the native session", async () => {
+  const h = fixture()
+  const { port } = await negotiate(h)
+  const { api } = await h.connect(h.settings)
+  const path = "/api/v1/extensions/anchors/match"
+  const data = { url: "https://example.org/watch/1" }
+  const offline = api.request("POST", path, { data })
+  await tick()
+  reply(port, port.messages.at(-1), false)
+  await assert.rejects(offline, (error) => error.kind === "not_running")
+  assert.ok(!port.messages.some((m) => m.method === "wakeup"))
+  const catalog = api.request("POST", path, { data })
+  await tick()
+  reply(port, port.messages.at(-1), true)
+  await tick()
+  assert.equal(port.messages.at(-1).params.path, "/api/v1/info")
+  reply(port, port.messages.at(-1), { code: 0, data: {} })
+  await tick()
+  const message = port.messages.at(-1)
+  assert.equal(message.method, "forward")
+  assert.equal(message.params.path, path)
+  assert.equal(message.params.method, "POST")
+  assert.deepEqual({ ...message.params.data }, data)
+  reply(port, message, { code: 0, data: [{ identity: "demo" }] })
+  assert.equal((await catalog)[0].identity, "demo")
+  h.settings.remote = {
+    enabled: true,
+    selectedServer: "https://example.org",
+    servers: [{ protocol: "https", url: "example.org" }]
+  }
+  await assert.rejects(
+    api.request("POST", "/api/v1/resolve"),
+    /connection changed/
+  )
+})
 
 test("v2 multiplexes operations and reassembles interleaved UTF-8 chunks only once", async () => {
   const { session, port } = await negotiate(fixture())
@@ -168,6 +206,57 @@ test("v2 multiplexes operations and reassembles interleaved UTF-8 chunks only on
   assert.equal((await fast).data, true)
   port.onMessage.emit(chunks[0])
   assert.equal((await slow).data, "文件")
+})
+
+test("v2 accepts more than 64 MiB on a single request and across concurrent replies", async () => {
+  const { session, port } = await negotiate(fixture())
+  const big = session.request({ method: "forward" })
+  const other = session.request({ method: "forward" })
+  await tick()
+  const [, a, b] = port.messages
+  const part = (req, seq, total, data) =>
+    port.onMessage.emit({ _id: req._id, type: "chunk", seq, total, data })
+  const start = (req, total) =>
+    part(
+      req,
+      0,
+      total,
+      Buffer.from(`{"_id":"${req._id}","code":0,"data":"`).toString("base64")
+    )
+  const block = Buffer.alloc(512 * 1024, "x").toString("base64")
+  const end = Buffer.from('完整"}').toString("base64")
+  start(a, 130)
+  start(b, 2)
+  for (let i = 1; i <= 128; i++) part(a, i, 130, block)
+  part(b, 1, 2, end)
+  assert.equal((await other).data, "完整")
+  part(a, 129, 130, end)
+  const { data } = await big
+  assert.equal(data.length, 64 * 1024 * 1024 + 2)
+  assert.equal(data.slice(-3), "x完整")
+})
+
+test("v2 still rejects invalid per-frame sizes and unsafe chunk numbers", async () => {
+  const { session, port } = await negotiate(fixture())
+  for (const invalid of [
+    { total: Number.MAX_SAFE_INTEGER + 1 },
+    { seq: -1 },
+    { data: "" },
+    { data: Buffer.alloc(512 * 1024 + 1).toString("base64") },
+    { data: "!!!!" }
+  ]) {
+    const request = session.request({ method: "forward" })
+    await tick()
+    port.onMessage.emit({
+      _id: port.messages.at(-1)._id,
+      type: "chunk",
+      seq: 0,
+      total: 1,
+      data: "WA==",
+      ...invalid
+    })
+    await assert.rejects(request, (error) => error.sent === true)
+  }
 })
 
 test("invalid and interrupted chunk streams reject only the associated request", async () => {
@@ -379,6 +468,46 @@ test("passive reads do not wake, concurrent user operations share one wake, and 
   port.onDisconnect.emit()
   assert.equal((await write).kind, "outcome_unknown")
   assert.equal(h.ports.length, 1)
+})
+
+test("the popup SDK receives a large result once and can still make ordinary calls", async () => {
+  const h = fixture()
+  const { port } = await negotiate(h)
+  const { api } = h.getGopeedClient()
+  const result = api.request("GET", "/api/v1/tasks")
+  await tick()
+  reply(port, port.messages.at(-1), true)
+  await tick()
+  reply(port, port.messages.at(-1), { code: 0, data: {} })
+  await tick()
+  const req = port.messages.at(-1)
+  assert.equal(req.params.path, "/api/v1/tasks")
+  const name = "大列表 📁"
+  const value = { name, content: "x".repeat(5 * 1024 * 1024) + name }
+  const body = Buffer.from(
+    JSON.stringify({ _id: req._id, code: 0, data: { code: 0, data: value } })
+  )
+  const size = 512 * 1024
+  const total = Math.ceil(body.length / size)
+  for (let seq = 0; seq < total; seq++) {
+    port.onMessage.emit({
+      _id: req._id,
+      type: "chunk",
+      total,
+      seq,
+      data: body.subarray(seq * size, (seq + 1) * size).toString("base64")
+    })
+  }
+  const actual = await result
+  assert.equal(actual.name, name)
+  assert.equal(actual.content, value.content)
+  const next = api.request("GET", "/api/v1/info")
+  await tick()
+  reply(port, port.messages.at(-1), true)
+  await tick()
+  reply(port, port.messages.at(-1), { code: 0, data: "ok" })
+  assert.equal(await next, "ok")
+  assert.equal(h.timers.size, 0)
 })
 
 test("one client opens the app creation flow and creates tasks through the SDK", async () => {

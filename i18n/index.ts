@@ -69,14 +69,18 @@ function formatMessage(
       ? substitutions
       : [substitutions]
     : []
-  let message = entry.message
-
-  for (const [name, placeholder] of Object.entries(entry.placeholders ?? {})) {
-    const content = replacePositionalPlaceholders(placeholder.content, values)
-    message = message.replace(new RegExp(`\\$${name}\\$`, "gi"), content)
-  }
-
-  return replacePositionalPlaceholders(message, values).replace(/\$\$/g, "$")
+  // Interpolate once. An extension name may itself contain "$1" or "$$".
+  return entry.message.replace(
+    /\$\$|\$([1-9])|\$(\w+)\$/g,
+    (match, index, name) => {
+      if (match === "$$") return "$"
+      if (index) return values[Number(index) - 1] ?? ""
+      const placeholder = entry.placeholders?.[name.toLowerCase()]
+      return placeholder
+        ? replacePositionalPlaceholders(placeholder.content, values)
+        : match
+    }
+  )
 }
 
 export function getMessage(

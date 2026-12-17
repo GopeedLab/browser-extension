@@ -211,5 +211,19 @@
   },
   "language_settings": {
     "message": "言語"
+  },
+  "anchor_download": {
+    "message": "ダウンロード"
+  },
+  "anchor_more": {
+    "message": "その他のオプション"
+  },
+  "anchor_provider": {
+    "message": "拡張機能「$extension$」が提供",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }
