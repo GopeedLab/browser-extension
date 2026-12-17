@@ -1023,3 +1023,42 @@ test("text-only buttons require an explicit opt-out and a visible title", () => 
   assert.equal(showButtonIcon({ title: "  ", showIcon: false }), true)
   assert.equal(showButtonIcon({ showIcon: false }), true)
 })
+
+test("default and tinted buttons clone the same bundled vector without sharing color state", () => {
+  const source = fs.readFileSync(
+    path.resolve(__dirname, "../assets/anchor.svg"),
+    "utf8"
+  )
+  assert.match(source, /class="brand".*fill="#5dc76c"/)
+  assert.match(source, /class="detail".*fill="#fefefe"/)
+  let parses = 0
+  const template = {}
+  const { buttonLogo } = load(
+    "components/anchor-mounts",
+    {
+      "data-text:~assets/anchor.svg": { default: source }
+    },
+    {
+      DOMParser: class {
+        parseFromString(value, type) {
+          parses++
+          assert.equal(value, source)
+          assert.equal(type, "image/svg+xml")
+          return { documentElement: template }
+        }
+      },
+      document: {
+        importNode(node, deep) {
+          assert.equal(node, template)
+          assert.equal(deep, true)
+          return { classList: new Set() }
+        }
+      }
+    }
+  )
+  const original = buttonLogo(false)
+  assert.ok(buttonLogo(true).classList.has("tinted"))
+  assert.equal(original.classList.size, 0)
+  assert.equal(buttonLogo(false).classList.size, 0)
+  assert.equal(parses, 1)
+})

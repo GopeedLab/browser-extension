@@ -1,3 +1,5 @@
+import logoSource from "data-text:~assets/anchor.svg"
+
 import { getMessage, type Language } from "~i18n"
 import {
   validTarget,
@@ -23,7 +25,8 @@ const buttonStyles = `
   button:hover { box-shadow:0 0 0 4px #55c26b33; }
   button:active { scale:.94; }
   .logo { width:var(--icon-size,100%); height:var(--icon-size,100%); max-width:100%; max-height:100%; object-fit:contain; flex:none; }
-  svg.logo { fill:var(--icon-color); }
+  .logo.tinted .brand { fill:var(--icon-color); }
+  .logo.tinted .detail { display:none; }
   button.with-title {
     width:auto; gap:6px; padding:0 12px 0 5px; border-radius:18px;
     color:#176c39; font:600 13px/1.3 system-ui,sans-serif; white-space:nowrap;
@@ -188,25 +191,16 @@ export function showButtonIcon(anchor: Mount["anchor"]) {
   return anchor.showIcon !== false || !anchor.title?.trim()
 }
 
-// Monochrome silhouette from Gopeed's icon.svg. The cloud and arrow are cut out.
-function buttonLogo(tinted: boolean) {
-  if (!tinted) {
-    const image = document.createElement("img")
-    image.alt = ""
-    image.src = chrome.runtime.getURL("assets/icon.png")
-    return image
-  }
-  const ns = "http://www.w3.org/2000/svg"
-  const svg = document.createElementNS(ns, "svg")
-  svg.setAttribute("viewBox", "0 0 1024 1024")
-  svg.setAttribute("aria-hidden", "true")
-  const path = document.createElementNS(ns, "path")
-  path.setAttribute(
-    "d",
-    "M952 764c-11-9-23-16-34-23-10-5-19-9-28-11-4-104-49-184-135-241-80-48-165-59-254-34-81 26-141 76-181 151-41-40-89-50-143-31a124 124 0 0 0-68 164c-14 6-26 15-37 25a507 507 0 1 1 880 0Z M926 805a503 503 0 0 1-349 210l118-134h-91V673H420v207a2163 2163 0 0 0-92 2l118 133A509 509 0 0 1 95 801c19-21 43-36 71-45l-18-45c-3-9-4-18-3-27 4-23 14-41 32-56 30-24 61-26 95-6 18 15 38 29 59 43l53-72c13-17 28-32 45-46 61-49 131-67 210-54 72 19 129 60 171 123 31 48 44 101 38 159l46 12c11 4 22 10 32 18Z"
-  )
-  svg.append(path)
-  return svg
+// Parse the bundled Gopeed artwork once. Manifest values never enter the SVG.
+let logoTemplate: Element
+export function buttonLogo(tinted: boolean) {
+  logoTemplate ??= new DOMParser().parseFromString(
+    logoSource,
+    "image/svg+xml"
+  ).documentElement
+  const logo = document.importNode(logoTemplate, true)
+  if (tinted) logo.classList.add("tinted")
+  return logo
 }
 
 function makeButton(
@@ -233,7 +227,6 @@ function makeButton(
   const showIcon = showButtonIcon(mount.anchor)
   if (showIcon) {
     const logo = buttonLogo(!!button.style.getPropertyValue("--icon-color"))
-    logo.classList.add("logo")
     button.append(logo)
   }
   if (title) {
