@@ -15,6 +15,10 @@ const buttonStyles = `
     border:1px solid #ffffffb0; border-radius:50%; background:white;
     box-shadow:0 1px 4px #0002; transition:box-shadow .15s, transform .15s;
   }
+  button { pointer-events:auto; }
+  @media (hover: hover) and (pointer: fine) {
+    button[data-waiting]:not(:focus-within) { opacity:0; pointer-events:none; }
+  }
   button:focus-visible { outline:3px solid #60a5fa; outline-offset:2px; }
   button:hover { box-shadow:0 0 0 4px #55c26b33; }
   button:active { scale:.94; }
@@ -23,7 +27,8 @@ const buttonStyles = `
     width:auto; gap:6px; padding:0 12px 0 5px; border-radius:18px;
     color:#176c39; font:600 13px/1.3 system-ui,sans-serif; white-space:nowrap;
   }
-  .with-title img { width:24px; height:24px; }
+  button.with-title.text-only { padding-inline:12px; }
+  .with-title img { width:24px; height:24px; max-height:100%; flex-shrink:0; }
   .action { max-width:min(160px,30vw); overflow:hidden; text-overflow:ellipsis; }
   [popover] {
     position:fixed; inset:auto; margin:0; border:0; border-radius:7px;
@@ -32,6 +37,60 @@ const buttonStyles = `
     pointer-events:none; font:500 13px/1.4 system-ui,sans-serif;
   }
 `
+
+// Keep positioning, focus feedback and the click target under browser control.
+// Never insert manifest text into the shadow stylesheet.
+const pixels = new Map([
+  ["width", [24, 320]],
+  ["height", [24, 80]],
+  ["gap", [0, 24]],
+  ["font-size", [10, 24]],
+  ["border-width", [0, 4]]
+])
+
+function inRange(value: string, min: number, max: number) {
+  if (!/^(?:0|\d+(?:\.\d+)?px)$/i.test(value)) return false
+  const n = parseFloat(value)
+  return n >= min && n <= max
+}
+
+export function applyButtonStyle(target: CSSStyleDeclaration, style?: string) {
+  if (typeof style !== "string") return
+  for (const declaration of style.split(";")) {
+    const colon = declaration.indexOf(":")
+    if (colon < 1) continue
+    let name = declaration.slice(0, colon).trim().toLowerCase()
+    const value = declaration.slice(colon + 1).trim()
+    if (!value || /[!{}\\]/.test(value)) continue
+    const range = pixels.get(name)
+    if (range) {
+      if (!inRange(value, range[0], range[1])) continue
+    } else if (name === "padding") {
+      const parts = value.split(/\s+/)
+      if (parts.length > 4 || !parts.every((v) => inRange(v, 0, 24))) continue
+    } else if (name === "border-radius") {
+      if (!/^[\d.\s%px/]+$/i.test(value)) continue
+    } else if (name === "font-weight") {
+      if (!/^(normal|bold|[1-9]00)$/.test(value)) continue
+    } else if (name === "border") {
+      if (
+        !/^(?:none|0|[0-4]px (?:solid|dashed|dotted)(?: (?:#\w+|[a-z]+))?)$/i.test(
+          value
+        )
+      )
+        continue
+    } else if (
+      ["background", "background-color", "border-color", "color"].includes(name)
+    ) {
+      if (name === "background") name = "background-color"
+      if (
+        !/^(?:#[\da-f]+|[a-z]+|(?:rgba?|hsla?)\([\d.,%+\s/-]+\))$/i.test(value)
+      )
+        continue
+    } else continue
+    target.setProperty(name, value)
+  }
+}
 
 function targetURL(mount: Mount, element: Element) {
   const { source } = mount.anchor
@@ -83,6 +142,42 @@ function addTooltip(button: HTMLButtonElement, text: string) {
   button.addEventListener("click", hide)
 }
 
+// A short grace period bridges the gap between the target and a floating button.
+export function revealOnHover(
+  element: Element,
+  button: HTMLButtonElement,
+  signal: AbortSignal
+) {
+  let timer = 0
+  const show = () => {
+    clearTimeout(timer)
+    button.removeAttribute("data-waiting")
+  }
+  const hide = () => {
+    clearTimeout(timer)
+    timer = window.setTimeout(() => {
+      if (
+        !element.matches(":hover, :focus-within") &&
+        !button.matches(":hover, :focus-within")
+      )
+        button.setAttribute("data-waiting", "")
+    }, 180)
+  }
+  if (!element.matches(":hover, :focus-within"))
+    button.setAttribute("data-waiting", "")
+  for (const node of [element, button]) {
+    node.addEventListener("mouseenter", show, { signal })
+    node.addEventListener("mouseleave", hide, { signal })
+    node.addEventListener("focusin", show, { signal })
+    node.addEventListener("focusout", hide, { signal })
+  }
+  signal.addEventListener("abort", () => clearTimeout(timer), { once: true })
+}
+
+export function showButtonIcon(anchor: Mount["anchor"]) {
+  return anchor.showIcon !== false || !anchor.title?.trim()
+}
+
 function makeButton(
   mount: Candidate,
   element: Element,
@@ -93,21 +188,25 @@ function makeButton(
   const title = mount.anchor.title?.trim()
   const button = document.createElement("button")
   button.type = "button"
+  applyButtonStyle(button.style, mount.anchor.style)
   button.setAttribute(
     "aria-label",
     title || getMessage(language, "anchor_download")
   )
   addTooltip(button, getMessage(language, "anchor_provider", mount.title))
   if (offset) button.style.transform = `translate(${offset.x}px, ${offset.y}px)`
-  const image = document.createElement("img")
-  image.alt = ""
-  image.src = chrome.runtime.getURL("assets/icon.png")
-  button.append(image)
+  const showIcon = showButtonIcon(mount.anchor)
+  if (showIcon) {
+    const image = document.createElement("img")
+    image.alt = ""
+    image.src = chrome.runtime.getURL("assets/icon.png")
+    button.append(image)
+  }
   if (title) {
     const action = document.createElement("span")
     action.className = "action"
     action.textContent = title
-    button.className = "with-title"
+    button.className = showIcon ? "with-title" : "with-title text-only"
     button.append(action)
   }
   button.addEventListener("click", (event) => {
@@ -175,6 +274,7 @@ const inline = new Set<Placement>([
 ])
 
 interface Group {
+  controller: AbortController
   host: HTMLElement
   mounts: Candidate[]
   element: Element
@@ -230,14 +330,18 @@ function insert(group: Group, language: Language, activate: Activate) {
   const { host, element, placement, mounts } = group
   host.setAttribute("data-gopeed-mount", "")
   host.style.cssText =
-    "all:initial;display:inline-flex;vertical-align:middle;isolation:isolate;"
+    "all:initial;display:inline-flex;vertical-align:middle;isolation:isolate;pointer-events:none;"
   const root = host.attachShadow({ mode: "closed" })
   const style = document.createElement("style")
   style.textContent = buttonStyles
   const buttons = document.createElement("div")
   buttons.className = "buttons"
-  for (const mount of mounts)
-    buttons.append(makeButton(mount, element, language, activate))
+  for (const mount of mounts) {
+    const button = makeButton(mount, element, language, activate)
+    if (mount.rule.showOn === "hover")
+      revealOnHover(element, button, group.controller.signal)
+    buttons.append(button)
+  }
   root.append(style, buttons)
   if (inline.has(placement)) {
     host.style.marginInline = "4px"
@@ -346,6 +450,7 @@ export function mountAnchors(
         const group = reuse
           ? previous
           : {
+              controller: new AbortController(),
               host: document.createElement("span"),
               mounts: list,
               element,
@@ -361,7 +466,10 @@ export function mountAnchors(
       }
     }
     for (const placements of groups.values()) {
-      for (const { host } of placements.values()) host.remove()
+      for (const { host, controller } of placements.values()) {
+        controller.abort()
+        host.remove()
+      }
     }
     groups = next
     layout()
@@ -385,7 +493,10 @@ export function mountAnchors(
     clearTimeout(scanTimer)
     cancelAnimationFrame(layoutFrame)
     for (const placements of groups.values()) {
-      for (const { host } of placements.values()) host.remove()
+      for (const { host, controller } of placements.values()) {
+        controller.abort()
+        host.remove()
+      }
     }
   }
 }

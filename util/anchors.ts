@@ -10,6 +10,7 @@ export type Placement =
   | "bottom-right"
 
 export interface AnchorMount {
+  showOn?: "always" | "hover"
   selector?: string
   all?: boolean
   placement?: Placement
@@ -20,6 +21,8 @@ export interface AnchorButton {
   id: string
   mounts: AnchorMount[]
   title?: string
+  showIcon?: boolean
+  style?: string
   cookies?: boolean
   source?: { closest?: string; selector?: string; attribute: string }
 }

@@ -923,3 +923,85 @@ test("callback-confirmed rows keep ownership and drop inactive choices", () => {
   assert.throws(() => createBatch(res, preview, selection))
   assert.equal(req.extension.options.quality, 1080)
 })
+
+test("anchor styling changes only button appearance and preserves safe defaults", () => {
+  const { applyButtonStyle } = load("components/anchor-mounts", {
+    "~util/anchors": anchors
+  })
+  const result = {}
+  const style = { setProperty: (key, value) => (result[key] = value) }
+  applyButtonStyle(style)
+  applyButtonStyle(
+    style,
+    "width: 100vw; height: 999px; position: fixed; display:none; z-index:999; opacity:0; background:url(https://example.org/image); color:var(--site); transform:scale(50); font-size:0; padding:800px; border:999px solid red; color:red!important"
+  )
+  assert.deepEqual(result, {})
+  applyButtonStyle(
+    style,
+    "width: 108px; height: 32px; border-radius: 8px; background: #00aeec; color:white; padding: 0 12px; font-weight: 500; border:none; gap:4px; font-size:14px"
+  )
+  assert.deepEqual(result, {
+    width: "108px",
+    height: "32px",
+    "border-radius": "8px",
+    "background-color": "#00aeec",
+    color: "white",
+    padding: "0 12px",
+    "font-weight": "500",
+    border: "none",
+    gap: "4px",
+    "font-size": "14px"
+  })
+})
+
+test("hover buttons bridge the gap, support focus and release listeners", () => {
+  let timer
+  const { revealOnHover } = load(
+    "components/anchor-mounts",
+    {},
+    {
+      window: {
+        setTimeout(fn) {
+          timer = fn
+          return 1
+        }
+      },
+      clearTimeout() {
+        timer = undefined
+      }
+    }
+  )
+  const target = new EventTarget(),
+    button = new EventTarget()
+  target.matches = button.matches = () => false
+  let hidden
+  button.setAttribute = () => (hidden = true)
+  button.removeAttribute = () => (hidden = false)
+  const controller = new AbortController()
+  revealOnHover(target, button, controller.signal)
+  assert.equal(hidden, true)
+  target.dispatchEvent(new Event("mouseenter"))
+  assert.equal(hidden, false)
+  target.dispatchEvent(new Event("mouseleave"))
+  assert.ok(timer)
+  button.dispatchEvent(new Event("mouseenter"))
+  assert.equal(timer, undefined)
+  button.dispatchEvent(new Event("mouseleave"))
+  timer()
+  assert.equal(hidden, true)
+  target.dispatchEvent(new Event("focusin"))
+  assert.equal(hidden, false)
+  target.dispatchEvent(new Event("focusout"))
+  controller.abort()
+  assert.equal(timer, undefined)
+  target.dispatchEvent(new Event("mouseleave"))
+  assert.equal(timer, undefined)
+})
+
+test("text-only buttons require an explicit opt-out and a visible title", () => {
+  const { showButtonIcon } = load("components/anchor-mounts")
+  assert.equal(showButtonIcon({ title: "Save" }), true)
+  assert.equal(showButtonIcon({ title: "Save", showIcon: false }), false)
+  assert.equal(showButtonIcon({ title: "  ", showIcon: false }), true)
+  assert.equal(showButtonIcon({ showIcon: false }), true)
+})
