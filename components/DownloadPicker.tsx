@@ -63,26 +63,22 @@ function Poster({ url, label }: { url?: string; label: string }) {
     const button = trigger.current
     if (!open || !panel || !button) return
     const rect = button.getBoundingClientRect()
-    const dialog = button.closest("dialog")!.getBoundingClientRect()
-    // Keep the file name, controls and header visible whenever the page has room.
-    const side = Math.min(320, dialog.left - 24)
-    if (side >= 240) {
-      panel.style.width = side + "px"
-      panel.style.left = dialog.left - side - 12 + "px"
-      panel.style.top =
-        Math.max(12, Math.min(rect.top - 50, innerHeight - 312)) + "px"
-    } else {
-      const top = dialog.top >= 240 ? dialog.top : rect.top
-      const above = top - 20
-      const below = innerHeight - rect.bottom - 20
-      const up = above >= Math.min(240, below)
-      panel.style.maxHeight =
-        Math.max(0, Math.min(300, up ? above : below)) + "px"
-      panel.style.left =
-        Math.max(12, Math.min(rect.left, innerWidth - 332)) + "px"
-      if (up) panel.style.bottom = innerHeight - top + 8 + "px"
-      else panel.style.top = rect.bottom + 8 + "px"
-    }
+    // The popover lives in the top layer. Only the viewport constrains it.
+    const width = Math.min(320, innerWidth - 24)
+    const center = rect.left + rect.width / 2
+    const above = rect.top - 20
+    const below = innerHeight - rect.bottom - 20
+    const image = button.querySelector("img")!
+    const height = image.naturalWidth
+      ? Math.min(300, (width * image.naturalHeight) / image.naturalWidth)
+      : 300
+    const up = above >= height || above >= below
+    panel.style.maxHeight =
+      Math.max(0, Math.min(300, up ? above : below)) + "px"
+    panel.style.left =
+      Math.max(12, Math.min(center - width / 2, innerWidth - width - 12)) + "px"
+    if (up) panel.style.bottom = innerHeight - rect.top + 8 + "px"
+    else panel.style.top = rect.bottom + 8 + "px"
     const dismiss = () => setOpen(false)
     const scroller = button.closest(".body")
     panel.addEventListener("beforetoggle", (e) => {
@@ -459,7 +455,15 @@ const gap = 8
 const moreWidth = 58
 const maxWidth = 400
 
-function Options({ fields, t }: { fields: FieldProps[]; t: Translate }) {
+function Options({
+  fields,
+  t,
+  locked
+}: {
+  fields: FieldProps[]
+  t: Translate
+  locked?: boolean
+}) {
   const row = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(maxWidth)
   const measure = fields.length > 1
@@ -493,6 +497,7 @@ function Options({ fields, t }: { fields: FieldProps[]; t: Translate }) {
   return (
     <div
       className="fields"
+      {...(locked ? { inert: "" } : {})}
       role="group"
       aria-label={label}
       ref={row}
@@ -529,6 +534,7 @@ function Folder({
   checked,
   total,
   change,
+  locked,
   t,
   root,
   children,
@@ -537,6 +543,7 @@ function Folder({
   name: string
   checked: number
   total: number
+  locked?: boolean
   change: (enabled: boolean) => void
   t: Translate
   root?: boolean
@@ -558,7 +565,7 @@ function Folder({
           <input
             type="checkbox"
             aria-label={root ? t("all") : name}
-            disabled={empty}
+            disabled={empty || locked}
             checked={!empty && checked === total}
             ref={(node) => {
               if (node) node.indeterminate = checked > 0 && checked < total
@@ -591,12 +598,16 @@ function Folder({
 }
 
 export function FilePicker({
+  creating = false,
+  finished = false,
   preview,
   refresh,
   submit,
   close,
   t
 }: {
+  creating?: boolean
+  finished?: boolean
   preview: Preview
   refresh?: (selection: Selection) => Promise<Preview["files"]>
   submit: (selection: Selection) => void
@@ -604,7 +615,7 @@ export function FilePicker({
   t: Translate
 }) {
   const { files, options = [] } = preview
-  const [creating, setCreating] = useState(false)
+  const locked = creating || finished
   const [selection, setSelection] = useState(() => files.map(() => true))
   const [batch, setBatch] = useState(() => initialValues(options))
   const [edits, setEdits] = useState<Record<number, Values>>({})
@@ -618,7 +629,8 @@ export function FilePicker({
   const [confirmed, setConfirmed] = useState({ snapshot, files })
   const last = useRef(snapshot)
   useEffect(() => {
-    if (!preview.dynamic || !refresh || last.current === snapshot) return
+    if (locked || !preview.dynamic || !refresh || last.current === snapshot)
+      return
     let stale = false
     const timer = setTimeout(async () => {
       last.current = snapshot
@@ -629,7 +641,7 @@ export function FilePicker({
       stale = true
       clearTimeout(timer)
     }
-  }, [snapshot, preview.dynamic, refresh])
+  }, [snapshot, preview.dynamic, refresh, locked])
   const displayed = preview.dynamic ? confirmed.files : files
   const rows = displayed.map((file, index) => {
     const local = evaluate(file, options, batch, edits[index] ?? {})
@@ -654,8 +666,7 @@ export function FilePicker({
     setEdits({ ...edits, [index]: overrides })
   }
   function confirm() {
-    if (!valid || creating) return
-    setCreating(true)
+    if (!valid || locked) return
     submit({
       batch,
       files: files.flatMap((_, index) =>
@@ -718,6 +729,7 @@ export function FilePicker({
         <div className="name">
           <input
             type="checkbox"
+            disabled={locked}
             id={"file-" + i}
             checked={!!selection[i]}
             aria-label={name}
@@ -739,7 +751,7 @@ export function FilePicker({
           </label>
         </div>
         {selection[i] && fields.length > 0 ? (
-          <Options t={t} fields={fields} />
+          <Options locked={locked} t={t} fields={fields} />
         ) : (
           !file.options?.length &&
           file.size > 0 && (
@@ -759,6 +771,7 @@ export function FilePicker({
     const root = group === tree
     return (
       <Folder
+        locked={locked}
         key={"dir:" + group.path}
         t={t}
         name={group.name || t("files")}
@@ -768,7 +781,9 @@ export function FilePicker({
         change={(checked) => {
           toggle(group.indexes, checked)
         }}
-        actions={root && <Options t={t} fields={batchFields} />}>
+        actions={
+          root && <Options locked={locked} t={t} fields={batchFields} />
+        }>
         {group.children.map((child) =>
           typeof child === "number" ? renderFile(child) : renderFolder(child)
         )}
@@ -783,9 +798,7 @@ export function FilePicker({
   ).length
   return (
     <>
-      <div
-        className={grouped ? "body" : "body single"}
-        {...(creating ? { inert: "" } : {})}>
+      <div className={grouped ? "body" : "body single"}>
         {grouped ? renderFolder(tree) : renderFile(0)}
       </div>
       <footer>
@@ -802,7 +815,7 @@ export function FilePicker({
           </div>
         )}
         <button className="cancel" disabled={creating} onClick={close}>
-          {t("cancel")}
+          {t(finished ? "close" : "cancel")}
         </button>
         <button
           className="primary"
@@ -816,15 +829,13 @@ export function FilePicker({
           onClick={(e) => {
             if (e.isTrusted) confirm()
           }}
-          disabled={!valid || creating}>
+          disabled={!valid || locked}>
           {creating ? <span className="spinner" /> : t("download")}
         </button>
       </footer>
     </>
   )
 }
-
-let lastNotice: HTMLElement | undefined
 
 export function openPicker(
   catalog: Catalog,
@@ -875,10 +886,8 @@ export function openPicker(
     () => port.postMessage({ action: "keepAlive" }),
     20000
   )
+  let preview: Preview | undefined
   function close() {
-    finish(false)
-  }
-  function finish(success: boolean) {
     if (closed) return
     closed = true
     system.removeEventListener("change", applyTheme)
@@ -886,32 +895,23 @@ export function openPicker(
     port.disconnect()
     dialog.close()
     root.unmount()
-    dialog.remove()
+    host.remove()
     onClose()
-    if (!success) {
-      host.remove()
-      return
-    }
-    // Release modality, focus and the resolver port before showing feedback.
-    const toast = document.createElement("div")
-    toast.className = "success"
-    toast.dataset.theme = dialog.dataset.theme
-    toast.setAttribute("role", "status")
-    toast.textContent = t("created")
-    lastNotice?.remove()
-    lastNotice = host
-    shadow.append(toast)
-    setTimeout(() => {
-      host.remove()
-      if (lastNotice === host) lastNotice = undefined
-    }, 2200)
   }
   function submit(selection: Selection) {
     if (submitting || finished) return
     submitting = true
+    render()
     port.postMessage({ action: "create", selection })
   }
-  function render(status: string, preview?: Preview, error = false) {
+  function finish(message: string, success = false) {
+    if (finished || closed) return
+    finished = true
+    clearInterval(keepAlive)
+    render(message, success)
+    port.disconnect()
+  }
+  function render(message = "", success = false) {
     if (closed) return
     root.render(
       <>
@@ -924,8 +924,16 @@ export function openPicker(
             <Icon name="close" />
           </button>
         </header>
+        {finished && (
+          <div className="notice" role={success ? "status" : "alert"}>
+            <span aria-hidden="true">{success ? "✓" : "!"}</span>
+            {message}
+          </div>
+        )}
         {preview ? (
           <FilePicker
+            creating={submitting && !finished}
+            finished={finished}
             refresh={refresh}
             preview={preview}
             submit={submit}
@@ -933,11 +941,12 @@ export function openPicker(
             t={t}
           />
         ) : (
-          <div className="status" role="status">
-            {!finished && <div className="spinner" />}
-            <span className={error ? "error" : ""}>{status}</span>
-            {finished && <button onClick={close}>{t("close")}</button>}
-          </div>
+          !finished && (
+            <div className="status" role="status">
+              <div className="spinner" />
+              <span>{t("resolving")}</span>
+            </div>
+          )
         )}
       </>
     )
@@ -952,29 +961,25 @@ export function openPicker(
       if (reply.revision === revision) receive(reply.rows)
       return
     }
-    if (reply.preview) return render("", reply.preview)
-    finished = true
-    clearInterval(keepAlive)
-    if (reply.error)
-      render(reply.uncertain ? t("unknown") : reply.error, undefined, true)
-    else if (reply.created !== reply.requested)
-      render(t("partial"), undefined, true)
-    else return finish(true)
-    port.disconnect()
+    if (reply.preview) {
+      preview = reply.preview
+      return render()
+    }
+    if (reply.error) return finish(reply.uncertain ? t("unknown") : reply.error)
+    if (!submitting || !reply.requested) return finish(t("unknown"))
+    if (reply.created !== reply.requested) return finish(t("partial"))
+    finish(t("created"), true)
   })
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError
-    if (finished || closed) return
-    finished = true
-    clearInterval(keepAlive)
-    render(t(submitting ? "unknown" : "lost"), undefined, true)
+    finish(t(submitting ? "unknown" : "lost"))
   })
   dialog.addEventListener("cancel", (e) => {
     e.preventDefault()
     close()
   })
   dialog.addEventListener("close", close)
-  render(t("resolving"))
+  render()
   dialog.showModal()
   port.postMessage({
     action: "resolve",

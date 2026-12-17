@@ -611,59 +611,49 @@ button.primary:hover:not(:disabled) {
   border-top-color: currentColor;
   border-right-color: currentColor;
 }
-.success {
-  position: fixed;
-  z-index: 2147483647;
-  inset-inline: 0;
-  bottom: max(32px, env(safe-area-inset-bottom));
-  margin-inline: auto;
-  width: max-content;
-  max-width: calc(100vw - 32px);
+.notice {
+  --accent: #258346;
+  flex: none;
+  align-self: center;
+  max-width: calc(100% - 2 * var(--pad));
+  max-height: 22dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  border-radius: 14px;
-  padding: 13px 18px;
-  color: #191c1d;
-  background: white;
-  box-shadow:
-    0 4px 24px #0003,
-    0 1px 4px #0001;
-  font:
-    500 14px/1.4 system-ui,
-    sans-serif;
-  pointer-events: none;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+  border-radius: 12px;
+  padding: 9px 14px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  font-size: 13px;
+  font-weight: 500;
 }
-.success[data-theme="dark"] {
-  background: #202124;
-  color: #fafafa;
+[data-theme="dark"] .notice {
+  --accent: var(--check);
 }
-.success::before {
-  content: "✓";
+.notice[role="alert"] {
+  --accent: var(--bad);
+}
+.notice span {
   flex: none;
   text-align: center;
   font:
-    bold 14px/20px system-ui,
+    bold 12px/17px system-ui,
     sans-serif;
-  width: 20px;
+  width: 17px;
   border-radius: 50%;
-  background: #79d887;
-  color: #103b19;
+  background: var(--accent);
+  color: var(--paper);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .success {
-    animation: confirm-task 2.2s both;
+  .notice {
+    animation: show-notice 140ms ease-out;
   }
-  @keyframes confirm-task {
-    0%,
-    100% {
+  @keyframes show-notice {
+    from {
       opacity: 0;
-      transform: translateY(6px);
-    }
-    8%,
-    90% {
-      opacity: 1;
-      transform: translateY(0);
+      transform: translateY(-4px);
     }
   }
 }

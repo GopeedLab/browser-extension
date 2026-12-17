@@ -186,6 +186,14 @@ test("compact controls stay beside the file and overflow is reachable through Mo
   )
   assert.match(markup, /<label class="file-text"[^>]*for="file-0"/)
   assert.doesNotMatch(markup, /class="poster-preview"/)
+  const finished = renderToStaticMarkup(
+    createElement(FilePicker, { preview, finished: true, t: (key) => key })
+  )
+  assert.match(finished, /class="primary"[^>]*disabled/)
+  assert.match(finished, /class="cancel">close</)
+  assert.match(finished, /class="poster-trigger"/)
+  assert.match(finished, /class="folder-text"[^>]*aria-expanded="true"/)
+  assert.match(finished, /class="file-text"[^>]*>episode.mp4</)
   assert.match(
     markup,
     /class="multi" aria-label="Captions" aria-expanded="false"/
