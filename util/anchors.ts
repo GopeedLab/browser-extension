@@ -21,6 +21,7 @@ export interface AnchorButton {
   id: string
   mounts: AnchorMount[]
   title?: string
+  tooltip?: string
   showIcon?: boolean
   style?: string
   cookies?: boolean

@@ -22,13 +22,14 @@ const buttonStyles = `
   button:focus-visible { outline:3px solid #60a5fa; outline-offset:2px; }
   button:hover { box-shadow:0 0 0 4px #55c26b33; }
   button:active { scale:.94; }
-  img { width:100%; height:100%; object-fit:contain; border-radius:50%; }
+  .logo { width:var(--icon-size,100%); height:var(--icon-size,100%); max-width:100%; max-height:100%; object-fit:contain; flex:none; }
+  svg.logo { fill:var(--icon-color); }
   button.with-title {
     width:auto; gap:6px; padding:0 12px 0 5px; border-radius:18px;
     color:#176c39; font:600 13px/1.3 system-ui,sans-serif; white-space:nowrap;
   }
   button.with-title.text-only { padding-inline:12px; }
-  .with-title img { width:24px; height:24px; max-height:100%; flex-shrink:0; }
+  .with-title .logo { width:var(--icon-size,24px); height:var(--icon-size,24px); }
   .action { max-width:min(160px,30vw); overflow:hidden; text-overflow:ellipsis; }
   [popover] {
     position:fixed; inset:auto; margin:0; border:0; border-radius:7px;
@@ -44,6 +45,8 @@ const pixels = new Map([
   ["width", [24, 320]],
   ["height", [24, 80]],
   ["gap", [0, 24]],
+  ["--icon-size", [12, 64]],
+  ["letter-spacing", [0, 4]],
   ["font-size", [10, 24]],
   ["border-width", [0, 4]]
 ])
@@ -80,9 +83,16 @@ export function applyButtonStyle(target: CSSStyleDeclaration, style?: string) {
       )
         continue
     } else if (
-      ["background", "background-color", "border-color", "color"].includes(name)
+      [
+        "background",
+        "background-color",
+        "border-color",
+        "color",
+        "--icon-color"
+      ].includes(name)
     ) {
       if (name === "background") name = "background-color"
+      if (name === "--icon-color" && !CSS.supports("color", value)) continue
       if (
         !/^(?:#[\da-f]+|[a-z]+|(?:rgba?|hsla?)\([\d.,%+\s/-]+\))$/i.test(value)
       )
@@ -178,6 +188,27 @@ export function showButtonIcon(anchor: Mount["anchor"]) {
   return anchor.showIcon !== false || !anchor.title?.trim()
 }
 
+// Monochrome silhouette from Gopeed's icon.svg. The cloud and arrow are cut out.
+function buttonLogo(tinted: boolean) {
+  if (!tinted) {
+    const image = document.createElement("img")
+    image.alt = ""
+    image.src = chrome.runtime.getURL("assets/icon.png")
+    return image
+  }
+  const ns = "http://www.w3.org/2000/svg"
+  const svg = document.createElementNS(ns, "svg")
+  svg.setAttribute("viewBox", "0 0 1024 1024")
+  svg.setAttribute("aria-hidden", "true")
+  const path = document.createElementNS(ns, "path")
+  path.setAttribute(
+    "d",
+    "M952 764c-11-9-23-16-34-23-10-5-19-9-28-11-4-104-49-184-135-241-80-48-165-59-254-34-81 26-141 76-181 151-41-40-89-50-143-31a124 124 0 0 0-68 164c-14 6-26 15-37 25a507 507 0 1 1 880 0Z M926 805a503 503 0 0 1-349 210l118-134h-91V673H420v207a2163 2163 0 0 0-92 2l118 133A509 509 0 0 1 95 801c19-21 43-36 71-45l-18-45c-3-9-4-18-3-27 4-23 14-41 32-56 30-24 61-26 95-6 18 15 38 29 59 43l53-72c13-17 28-32 45-46 61-49 131-67 210-54 72 19 129 60 171 123 31 48 44 101 38 159l46 12c11 4 22 10 32 18Z"
+  )
+  svg.append(path)
+  return svg
+}
+
 function makeButton(
   mount: Candidate,
   element: Element,
@@ -193,14 +224,17 @@ function makeButton(
     "aria-label",
     title || getMessage(language, "anchor_download")
   )
-  addTooltip(button, getMessage(language, "anchor_provider", mount.title))
+  addTooltip(
+    button,
+    mount.anchor.tooltip?.trim() ||
+      getMessage(language, "anchor_provider", mount.title)
+  )
   if (offset) button.style.transform = `translate(${offset.x}px, ${offset.y}px)`
   const showIcon = showButtonIcon(mount.anchor)
   if (showIcon) {
-    const image = document.createElement("img")
-    image.alt = ""
-    image.src = chrome.runtime.getURL("assets/icon.png")
-    button.append(image)
+    const logo = buttonLogo(!!button.style.getPropertyValue("--icon-color"))
+    logo.classList.add("logo")
+    button.append(logo)
   }
   if (title) {
     const action = document.createElement("span")

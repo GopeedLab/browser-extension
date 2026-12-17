@@ -925,9 +925,17 @@ test("callback-confirmed rows keep ownership and drop inactive choices", () => {
 })
 
 test("anchor styling changes only button appearance and preserves safe defaults", () => {
-  const { applyButtonStyle } = load("components/anchor-mounts", {
-    "~util/anchors": anchors
-  })
+  const { applyButtonStyle } = load(
+    "components/anchor-mounts",
+    {
+      "~util/anchors": anchors
+    },
+    {
+      CSS: {
+        supports: (_, color) => ["currentColor", "#00aeec"].includes(color)
+      }
+    }
+  )
   const result = {}
   const style = { setProperty: (key, value) => (result[key] = value) }
   applyButtonStyle(style)
@@ -938,9 +946,19 @@ test("anchor styling changes only button appearance and preserves safe defaults"
   assert.deepEqual(result, {})
   applyButtonStyle(
     style,
+    "--icon-color:url(https://bad); --icon-size:999px; --icon-color:bogus; --other:red"
+  )
+  assert.deepEqual(result, {})
+  applyButtonStyle(style, "--icon-color:currentColor; --icon-size:18px")
+  assert.equal(result["--icon-color"], "currentColor")
+  applyButtonStyle(style, "--icon-color:#00aeec")
+  applyButtonStyle(
+    style,
     "width: 108px; height: 32px; border-radius: 8px; background: #00aeec; color:white; padding: 0 12px; font-weight: 500; border:none; gap:4px; font-size:14px"
   )
   assert.deepEqual(result, {
+    "--icon-color": "#00aeec",
+    "--icon-size": "18px",
     width: "108px",
     height: "32px",
     "border-radius": "8px",
