@@ -1,0 +1,834 @@
+:host {
+  all: initial;
+}
+* {
+  box-sizing: border-box;
+}
+
+/* The app uses a neutral surface and a high-contrast primary action.
+   The extension's brand color is reserved for the actual selection. */
+dialog {
+  color-scheme: light;
+  --paper: #fff;
+  --ink: #191c1d;
+  --muted: #656a6d;
+  --subtle: #f6f8f7;
+  --input: #f1f3f2;
+  --hover: #e9eeeb;
+  --control: #e2e7e4;
+  --check: #79c476;
+  --check-ink: #fff;
+  --focus: #337b40;
+  --bad: #ba1a1a;
+  --primary: #191c1d;
+  --primary-hover: #303435;
+  --on-primary: #fff;
+  --pad: 24px;
+  width: min(816px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(86dvh, 668px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 18px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow:
+    0 22px 68px #0002,
+    0 2px 8px #0000000d;
+  font:
+    14px/1.45 system-ui,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  -webkit-font-smoothing: antialiased;
+}
+dialog[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f0f11;
+  --ink: #fafafa;
+  --muted: #a1a1aa;
+  --subtle: #1a1a1d;
+  --input: #242427;
+  --hover: #2e2e32;
+  --control: #39393f;
+  --check: #a7f5a2;
+  --check-ink: #07310b;
+  --focus: #a7f5a2;
+  --bad: #ffb4ab;
+  --primary: #fafafa;
+  --primary-hover: #e4e4e7;
+  --on-primary: #18181b;
+  box-shadow: 0 22px 72px #0006;
+}
+dialog:has(.single) {
+  width: min(680px, calc(100vw - 32px));
+}
+dialog:has(.tree) {
+  width: min(860px, calc(100vw - 32px));
+}
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog::backdrop {
+  background: #20262245;
+  backdrop-filter: blur(5px);
+}
+dialog[data-theme="dark"]::backdrop {
+  background: #09090b80;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+}
+button,
+label,
+select,
+input[type="checkbox"] {
+  cursor: pointer;
+}
+button,
+header,
+footer,
+.folder-name,
+.name,
+.multi-menu label,
+.summary,
+.status,
+.directory-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+button {
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  font-weight: 500;
+  justify-content: center;
+}
+button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--hover);
+  transition: background 120ms;
+}
+button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: block;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+header,
+footer {
+  flex: none;
+  padding: 16px var(--pad);
+}
+header {
+  position: relative;
+  padding-block-start: 20px;
+  gap: 12px;
+}
+h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+h2,
+.provider,
+.folder-text span,
+.directory-status span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.provider,
+small,
+.summary,
+.empty-folder,
+.directory-status {
+  color: var(--muted);
+  font-size: 13px;
+}
+.provider {
+  font-size: 12px;
+}
+button.close {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  margin-inline-start: auto;
+  margin-inline-end: -6px;
+  color: var(--muted);
+}
+.close .icon {
+  width: 19px;
+  height: 19px;
+}
+
+/* Use one scrollable tree. The folder row and the action bar stay in view. */
+.body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 52px 6px;
+  margin-inline: calc(var(--pad) - 8px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--control) transparent;
+}
+.folder-row,
+.file-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding-inline: 8px;
+  min-height: 46px;
+  border-radius: 10px;
+}
+.tree > .folder-row {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--subtle);
+  margin-block-end: 6px;
+}
+.body,
+.children {
+  container-type: inline-size;
+}
+.folder-name,
+.folder-text,
+.name {
+  min-width: 0;
+}
+.folder-text {
+  padding-block: 5px;
+  font-weight: 600;
+  font-size: 14px;
+  justify-content: start;
+}
+.folder-name {
+  gap: 12px;
+}
+.folder-text .down {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.folder-text[aria-expanded="false"] .down {
+  transform: rotate(-90deg);
+}
+.tree > .children {
+  padding-inline-start: 0;
+}
+.children {
+  padding-inline-start: 24px;
+}
+.file-row {
+  min-height: 52px;
+}
+.file-row:hover {
+  background: var(--subtle);
+}
+.name {
+  padding-block: 10px;
+  gap: 12px;
+}
+@media (min-width: 600px) {
+  .single .poster {
+    width: 72px;
+    height: 44px;
+  }
+}
+.poster-trigger {
+  cursor: zoom-in;
+  flex: none;
+  overflow: hidden;
+}
+.poster-preview {
+  position: fixed;
+  inset: auto;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(300px, calc(100dvh - 24px));
+  height: auto;
+  object-fit: contain;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 8px 36px #0004;
+  pointer-events: none;
+}
+.poster,
+.file-icon {
+  flex: none;
+  width: 52px;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.file-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  color: var(--muted);
+}
+.file-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+.file-text {
+  min-width: 0;
+  font-weight: 400;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.file-name {
+  display: block;
+  font-variant-numeric: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-row:has(.fields):has(.size) {
+  grid-template-columns: minmax(0, 1fr) auto 76px;
+}
+.size {
+  width: 76px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-content: center;
+  border-radius: 5px;
+  border: 0;
+  background: var(--control);
+}
+input[type="checkbox"]:hover {
+  box-shadow: 0 0 0 2px var(--check);
+}
+input[type="checkbox"]:checked,
+input[type="checkbox"]:indeterminate {
+  background: var(--check);
+}
+input:checked::before {
+  content: "";
+  width: 8px;
+  height: 4px;
+  border: solid var(--check-ink);
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+input:indeterminate::before {
+  content: "";
+  width: 9px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--check-ink);
+}
+/* The file label is the selection target. Its sibling controls edit only the options. */
+.fields,
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}
+.fields {
+  --available: 50cqi;
+  width: max-content;
+  justify-self: end;
+  padding-block: 7px;
+}
+.field {
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.field-heading,
+.field small:not(.error) {
+  color: var(--muted);
+  font-size: 12px;
+}
+.field-heading {
+  margin-inline-end: 3px;
+}
+.field small {
+  flex-basis: 100%;
+  text-align: end;
+}
+.fields > .field {
+  flex-wrap: nowrap;
+}
+.fields > .field:has(small) {
+  display: grid;
+  grid-template-columns: auto auto;
+}
+.fields > .field small {
+  grid-column: 1 / -1;
+}
+.field-heading,
+.toggle span:first-child,
+.multi span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.more,
+.multi {
+  background: var(--input);
+  height: 30px;
+  border-radius: 7px;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 400;
+  padding-inline: 10px 7px;
+}
+.multi {
+  min-width: 0;
+  max-width: 180px;
+}
+.more {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  flex: none;
+  color: var(--muted);
+}
+.more .icon {
+  width: 18px;
+  height: 18px;
+}
+.multi .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.more[aria-expanded="true"],
+.multi[aria-expanded="true"] {
+  background: var(--hover);
+}
+
+.multi[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
+}
+.options-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  padding: 6px;
+  min-width: min(160px, 92vw);
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: 320px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background: var(--paper);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 13px;
+  box-shadow:
+    0 6px 24px #0002,
+    0 0 0 1px var(--control);
+}
+.multi-menu label {
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+.multi-menu label:hover,
+.multi-menu label:focus-within {
+  background: var(--subtle);
+}
+.more-menu {
+  width: 280px;
+  padding: 8px 14px;
+}
+.more-menu > .field {
+  min-height: 42px;
+  justify-content: flex-start;
+}
+.more-menu .field-heading,
+.more-menu .toggle {
+  flex: 1;
+  justify-content: space-between;
+}
+.more-menu .field-heading {
+  color: var(--ink);
+  font-size: 13px;
+}
+.more-menu .multi {
+  margin-inline-start: auto;
+}
+.select .icon {
+  width: 14px;
+  height: 14px;
+}
+.select {
+  position: relative;
+  min-width: 0;
+  max-width: min(100%, 200px);
+}
+.select .icon {
+  position: absolute;
+  inset-inline-end: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+select,
+input:not([type="checkbox"]) {
+  appearance: none;
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding-inline: 10px;
+  border-radius: 7px;
+  background: var(--input);
+  border: 0;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+select {
+  field-sizing: content;
+  padding-inline-end: 26px;
+}
+input[type="text"] {
+  width: 12ch;
+}
+input[type="number"] {
+  width: 9ch;
+}
+select:hover,
+input:not([type="checkbox"]):hover {
+  background: var(--hover);
+}
+.toggle {
+  min-height: 30px;
+  min-width: 0;
+  font-weight: 400;
+}
+.track {
+  flex: none;
+  width: 32px;
+  height: 18px;
+  border-radius: 12px;
+  background: #a4aba7;
+  transition: background-color 140ms;
+}
+.track::before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 2px;
+  background: white;
+  box-shadow: 0 1px 3px #0003;
+  border-radius: 50%;
+  transition: transform 140ms;
+}
+.toggle[aria-checked="true"] .track {
+  background: var(--check);
+}
+.toggle[aria-checked="true"] .track::before {
+  transform: translateX(14px);
+  background: var(--check-ink);
+}
+.toggle:dir(rtl)[aria-checked="true"] .track::before {
+  transform: translateX(-14px);
+}
+[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1px var(--bad);
+}
+.error {
+  color: var(--bad);
+}
+footer {
+  padding-block: 18px 20px;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.summary {
+  flex-wrap: wrap;
+  margin-inline-end: auto;
+  white-space: nowrap;
+}
+.summary b {
+  color: var(--ink);
+  font-weight: 600;
+}
+footer button,
+.status button {
+  min-width: 88px;
+  height: 36px;
+  padding-inline: 16px;
+  border-radius: 9px;
+}
+.primary {
+  min-width: 100px;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  color: var(--on-primary);
+}
+.primary:disabled:has(.spinner) {
+  opacity: 1;
+}
+.primary .spinner {
+  width: 16px;
+  height: 16px;
+  border-color: transparent;
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+}
+.notice {
+  --accent: #258346;
+  flex: none;
+  align-self: center;
+  max-width: calc(100% - 2 * var(--pad));
+  max-height: 22dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+  border-radius: 12px;
+  padding: 9px 14px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  font-size: 13px;
+  font-weight: 500;
+}
+/* Creation feedback uses the existing header space. A resolve error
+   without a file list still needs its own space below the header. */
+header .notice {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  top: 12px;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: calc(100% - 96px);
+  max-height: min(22dvh, 108px);
+  box-shadow: 0 2px 10px #0001;
+}
+header:has(.notice) :is(h2, .provider) {
+  opacity: 0;
+  pointer-events: none;
+}
+[data-theme="dark"] .notice {
+  --accent: var(--check);
+}
+.notice[role="alert"] {
+  --accent: var(--bad);
+}
+.notice span {
+  flex: none;
+  text-align: center;
+  font:
+    bold 12px/17px system-ui,
+    sans-serif;
+  width: 17px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--paper);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notice {
+    animation: show-notice 140ms ease-out;
+  }
+  @keyframes show-notice {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+}
+.status {
+  min-height: 144px;
+  flex-direction: column;
+  justify-content: center;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 32px;
+}
+.directory-status {
+  padding: 8px var(--pad) 0;
+}
+.directory-status span {
+  flex: 1;
+}
+.directory-status button {
+  color: var(--ink);
+}
+.spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--control);
+  border-top-color: var(--muted);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+.directory-status .spinner {
+  width: 16px;
+  height: 16px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 720px) {
+  dialog {
+    --pad: 14px;
+  }
+  .summary small {
+    display: none;
+  }
+  .folder-row,
+  .file-row {
+    column-gap: 6px;
+    padding-inline-end: 8px;
+  }
+  .children {
+    padding-inline-start: 14px;
+  }
+  .name {
+    gap: 8px;
+  }
+  .poster {
+    width: 40px;
+    height: 26px;
+  }
+  .file-text,
+  .folder-text {
+    font-size: 13px;
+  }
+  .body {
+    margin-inline: 8px;
+  }
+}
+@media (max-width: 540px) {
+  dialog,
+  dialog:has(.tree),
+  dialog:has(.single) {
+    --pad: 12px;
+    width: calc(100vw - 20px);
+    max-height: 92dvh;
+    border-radius: 12px;
+  }
+  header,
+  footer {
+    padding-block: 12px;
+    gap: 6px;
+  }
+  h2 {
+    font-size: 16px;
+  }
+  .provider {
+    display: none;
+  }
+  .body {
+    scroll-padding-block-start: 82px;
+  }
+  .children {
+    padding-inline-start: 0;
+  }
+  .children .children {
+    padding-inline-start: 12px;
+  }
+  .summary {
+    font-size: 12px;
+  }
+  footer button,
+  .primary {
+    min-width: 0;
+    padding-inline: 14px;
+  }
+}
+@container (max-width: 520px) {
+  .fields {
+    --available: max(32px, calc(100cqi - 204px));
+  }
+  .file-row:has(.size) .fields {
+    --available: max(32px, calc(100cqi - 280px));
+  }
+}
+@media (max-height: 450px) {
+  .tree > .folder-row {
+    position: relative;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    transition: none;
+  }
+  .spinner {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .track {
+    outline: 1px solid ButtonText;
+  }
+  .track::before {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+  .toggle[aria-checked="true"] .track::before {
+    background: Highlight;
+  }
+  input[type="checkbox"],
+  select {
+    appearance: auto;
+  }
+  input[type="checkbox"]::before,
+  .select .icon {
+    display: none;
+  }
+}

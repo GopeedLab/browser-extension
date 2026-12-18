@@ -211,5 +211,94 @@
   },
   "language_settings": {
     "message": "语言"
+  },
+  "anchor_options": {
+    "message": "下载选项"
+  },
+  "anchor_cancel": {
+    "message": "取消"
+  },
+  "anchor_files": {
+    "message": "文件列表"
+  },
+  "anchor_expand": {
+    "message": "展开"
+  },
+  "anchor_collapse": {
+    "message": "收起"
+  },
+  "anchor_title": {
+    "message": "选择下载内容"
+  },
+  "anchor_emptyFolder": {
+    "message": "空文件夹"
+  },
+  "anchor_resolving": {
+    "message": "正在解析可下载的文件…"
+  },
+  "anchor_preview": {
+    "message": "预览封面"
+  },
+  "anchor_creating": {
+    "message": "正在创建任务…"
+  },
+  "anchor_createFailed": {
+    "message": "未添加任何任务，请重新点击下载。"
+  },
+  "anchor_created": {
+    "message": "任务已添加到 Gopeed"
+  },
+  "anchor_partial": {
+    "message": "部分任务未能创建，请先到 Gopeed 查看已添加的任务。"
+  },
+  "anchor_unknown": {
+    "message": "暂时无法确认创建结果，请在 Gopeed 中查看任务。"
+  },
+  "anchor_lost": {
+    "message": "与 Gopeed 的连接已断开，请关闭面板重试。"
+  },
+  "anchor_close": {
+    "message": "关闭"
+  },
+  "anchor_batch": {
+    "message": "批量设置"
+  },
+  "anchor_default": {
+    "message": "各文件默认值"
+  },
+  "anchor_follows": {
+    "message": "跟随批量设置"
+  },
+  "anchor_custom": {
+    "message": "单独设置"
+  },
+  "anchor_fallback": {
+    "message": "此文件不支持批量值，已使用文件默认值。"
+  },
+  "anchor_invalid": {
+    "message": "请选择有效值"
+  },
+  "anchor_all": {
+    "message": "全选"
+  },
+  "anchor_selected": {
+    "message": "已选"
+  },
+  "anchor_choose": {
+    "message": "请选择…"
+  },
+  "anchor_download": {
+    "message": "下载"
+  },
+  "anchor_more": {
+    "message": "更多选项"
+  },
+  "anchor_provider": {
+    "message": "由 $extension$ 扩展提供支持",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

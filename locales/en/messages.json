@@ -211,5 +211,94 @@
   },
   "language_settings": {
     "message": "Language"
+  },
+  "anchor_options": {
+    "message": "Options"
+  },
+  "anchor_cancel": {
+    "message": "Cancel"
+  },
+  "anchor_files": {
+    "message": "Files"
+  },
+  "anchor_expand": {
+    "message": "Expand"
+  },
+  "anchor_collapse": {
+    "message": "Collapse"
+  },
+  "anchor_title": {
+    "message": "Choose downloads"
+  },
+  "anchor_emptyFolder": {
+    "message": "Empty folder"
+  },
+  "anchor_resolving": {
+    "message": "Looking up available files…"
+  },
+  "anchor_preview": {
+    "message": "Preview cover"
+  },
+  "anchor_creating": {
+    "message": "Creating tasks…"
+  },
+  "anchor_createFailed": {
+    "message": "No tasks added. Try downloading again."
+  },
+  "anchor_created": {
+    "message": "Tasks added to Gopeed"
+  },
+  "anchor_partial": {
+    "message": "Only some tasks were created. Check Gopeed before trying again."
+  },
+  "anchor_unknown": {
+    "message": "Check Gopeed to see whether the tasks were created."
+  },
+  "anchor_lost": {
+    "message": "Gopeed disconnected. Close this panel and try again."
+  },
+  "anchor_close": {
+    "message": "Close"
+  },
+  "anchor_batch": {
+    "message": "Apply to selected files"
+  },
+  "anchor_default": {
+    "message": "File defaults"
+  },
+  "anchor_follows": {
+    "message": "Following batch"
+  },
+  "anchor_custom": {
+    "message": "Overridden"
+  },
+  "anchor_fallback": {
+    "message": "Unavailable for this file. Using its default."
+  },
+  "anchor_invalid": {
+    "message": "Select a valid value"
+  },
+  "anchor_all": {
+    "message": "Select all"
+  },
+  "anchor_selected": {
+    "message": "selected"
+  },
+  "anchor_choose": {
+    "message": "Select…"
+  },
+  "anchor_download": {
+    "message": "Download"
+  },
+  "anchor_more": {
+    "message": "More options"
+  },
+  "anchor_provider": {
+    "message": "Powered by the $extension$ extension",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

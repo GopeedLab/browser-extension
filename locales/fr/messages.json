@@ -211,5 +211,22 @@
   },
   "language_settings": {
     "message": "Langue"
+  },
+  "anchor_download": {
+    "message": "Télécharger"
+  },
+  "anchor_more": {
+    "message": "Plus d’options"
+  },
+  "anchor_preview": {
+    "message": "Aperçu de la couverture"
+  },
+  "anchor_provider": {
+    "message": "Fonctionnalité fournie par l’extension $extension$",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

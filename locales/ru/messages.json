@@ -211,5 +211,22 @@
   },
   "language_settings": {
     "message": "Язык"
+  },
+  "anchor_download": {
+    "message": "Скачать"
+  },
+  "anchor_more": {
+    "message": "Другие параметры"
+  },
+  "anchor_preview": {
+    "message": "Просмотр обложки"
+  },
+  "anchor_provider": {
+    "message": "Предоставлено расширением $extension$",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

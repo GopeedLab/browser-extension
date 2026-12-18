@@ -211,5 +211,94 @@
   },
   "language_settings": {
     "message": "語言"
+  },
+  "anchor_options": {
+    "message": "下載選項"
+  },
+  "anchor_cancel": {
+    "message": "取消"
+  },
+  "anchor_files": {
+    "message": "檔案清單"
+  },
+  "anchor_expand": {
+    "message": "展開"
+  },
+  "anchor_collapse": {
+    "message": "收合"
+  },
+  "anchor_title": {
+    "message": "選擇下載內容"
+  },
+  "anchor_emptyFolder": {
+    "message": "空資料夾"
+  },
+  "anchor_resolving": {
+    "message": "正在解析可下載的檔案…"
+  },
+  "anchor_preview": {
+    "message": "預覽封面"
+  },
+  "anchor_creating": {
+    "message": "正在建立任務…"
+  },
+  "anchor_createFailed": {
+    "message": "未新增任何任務，請重新點擊下載。"
+  },
+  "anchor_created": {
+    "message": "任務已加入 Gopeed"
+  },
+  "anchor_partial": {
+    "message": "部分任務未能建立，請先到 Gopeed 查看已加入的任務。"
+  },
+  "anchor_unknown": {
+    "message": "暫時無法確認建立結果，請到 Gopeed 查看任務。"
+  },
+  "anchor_lost": {
+    "message": "與 Gopeed 的連線已中斷，請關閉面板重試。"
+  },
+  "anchor_close": {
+    "message": "關閉"
+  },
+  "anchor_batch": {
+    "message": "批次設定"
+  },
+  "anchor_default": {
+    "message": "各檔案預設值"
+  },
+  "anchor_follows": {
+    "message": "跟隨批次設定"
+  },
+  "anchor_custom": {
+    "message": "個別設定"
+  },
+  "anchor_fallback": {
+    "message": "此檔案不支援批次值，已使用檔案預設值。"
+  },
+  "anchor_invalid": {
+    "message": "請選擇有效值"
+  },
+  "anchor_all": {
+    "message": "全選"
+  },
+  "anchor_selected": {
+    "message": "已選"
+  },
+  "anchor_choose": {
+    "message": "請選擇…"
+  },
+  "anchor_download": {
+    "message": "下載"
+  },
+  "anchor_more": {
+    "message": "更多選項"
+  },
+  "anchor_provider": {
+    "message": "由 $extension$ 擴充功能提供支援",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

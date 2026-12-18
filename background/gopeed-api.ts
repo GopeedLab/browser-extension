@@ -8,7 +8,12 @@ import type { Settings } from "~options/types"
 import type { Server } from "~types"
 import type { BridgeCommand, GopeedConnection } from "~util/gopeed-client"
 import { ConnectionError } from "~util/gopeed-client"
-import { createHttpTransport, type RestRequest } from "~util/gopeed-sdk"
+import Client, {
+  createHttpTransport,
+  type RestRequest,
+  type RestTransport
+} from "~util/gopeed-sdk"
+import { postReply } from "~util/port-reply"
 
 type Target =
   | { key: string; server: Server }
@@ -153,7 +158,10 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
     if (command.action !== "request") throw new Error("Unknown Gopeed command")
     const { request, wake } = command
     validate(request)
-    const read = request.method === "GET"
+    const read =
+      request.method === "GET" ||
+      (request.method === "POST" &&
+        request.path === "/api/v1/extensions/anchors/match")
     if ("server" in selected) {
       try {
         return await createHttpTransport({
@@ -221,7 +229,7 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
   }
 
   chrome.runtime.onConnect.addListener((port) => {
-    if (port.name !== "gopeed-panel") return
+    if (port.name !== "gopeed-panel" && port.name !== "gopeed-rest") return
     if (!trusted(port.sender)) {
       port.disconnect()
       return
@@ -230,6 +238,22 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
     port.onDisconnect.addListener(() => owner.abort())
     const open = (command: BridgeCommand) => {
       port.onMessage.removeListener(open)
+      if (port.name === "gopeed-rest") {
+        dispatch(command, undefined, owner.signal).then(
+          (value) => {
+            if (!owner.signal.aborted) postReply(port, { ok: true, value })
+          },
+          (error) => {
+            if (!owner.signal.aborted)
+              postReply(port, {
+                ok: false,
+                kind: error.kind ?? "transport",
+                message: error.message
+              })
+          }
+        )
+        return
+      }
       if (command?.action !== "openCreateTask") {
         port.disconnect()
         return
@@ -267,21 +291,18 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
     port.onMessage.addListener(open)
   })
 
-  chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (message?.name !== "gopeed-rest") return
-    if (!trusted(sender)) {
-      respond({ ok: false, message: "Untrusted Gopeed request" })
-      return
-    }
-    dispatch(message.command).then(
-      (value) => respond({ ok: true, value }),
-      (error) =>
-        respond({
-          ok: false,
-          kind: error.kind ?? "transport",
-          message: error.message
-        })
-    )
-    return true
-  })
+  // Background-only clients use the same target and transport checks as the
+  // management bridge. Content scripts never receive this client or its token.
+  return async (config: Settings) => {
+    const { key } = await target(config)
+    const api = new Client({
+      transport: (request) =>
+        dispatch({
+          action: "request",
+          target: key,
+          request
+        }) as ReturnType<RestTransport>
+    })
+    return { key, api }
+  }
 }
