@@ -30,7 +30,18 @@ export interface Catalog {
 
 type Translate = (key: string) => string
 
+function formatSize(bytes: number) {
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"]
+  let index = 0
+  while (bytes >= 1024 && index < units.length - 1) {
+    bytes /= 1024
+    index++
+  }
+  return Number(bytes.toFixed(2)) + " " + units[index]
+}
+
 const glyphs = {
+  tune: "M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z",
   close: "M6 6l12 12M18 6 6 18",
   down: "m6 9 6 6 6-6",
   folder:
@@ -162,7 +173,7 @@ function Dropdown({
   hint
 }: {
   label: string
-  summary: string
+  summary?: string
   className: "multi" | "more"
   children: ReactNode
   invalid?: boolean
@@ -239,8 +250,14 @@ function Dropdown({
         aria-expanded={open}
         aria-invalid={invalid}
         title={hint || label}>
-        <span>{summary}</span>
-        <Icon name="down" />
+        {className === "more" ? (
+          <Icon name="tune" />
+        ) : (
+          <>
+            <span>{summary}</span>
+            <Icon name="down" />
+          </>
+        )}
       </button>
       <div
         {...{ popover: "auto" }}
@@ -411,7 +428,7 @@ function controlWidth({ state: { field } }: FieldProps) {
 }
 
 const gap = 8
-const moreWidth = 58
+const moreWidth = 32
 const maxWidth = 400
 
 function Options({
@@ -425,7 +442,7 @@ function Options({
 }) {
   const row = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(maxWidth)
-  const measure = fields.length > 1
+  const measure = fields.length > 0
   useEffect(() => {
     if (!measure) return
     // Measure the available space independently of the visible controls.
@@ -445,7 +462,7 @@ function Options({
   const overflow = controls.findIndex((control, index) => {
     const next = used + controlWidth(control)
     const reserve = index + 1 < controls.length ? gap + moreWidth : 0
-    if (measure && next + reserve > width) return true
+    if (next + reserve > width) return true
     used = next + gap
     return false
   })
@@ -461,7 +478,7 @@ function Options({
       aria-label={label}
       ref={row}
       style={{
-        maxWidth: `min(${measure ? maxWidth : 200}px, var(--available))`,
+        maxWidth: `min(${maxWidth}px, var(--available))`,
         gap
       }}>
       {visible.map((props) => (
@@ -470,7 +487,6 @@ function Options({
       {!!extra.length && (
         <Dropdown
           className="more"
-          summary={"+" + extra.length}
           invalid={warning}
           label={t("more") + " (" + extra.length + ")"}
           hint={extra.map(({ state }) => state.field.title).join(" · ")}>
@@ -612,6 +628,11 @@ export function FilePicker({
     })
     return effective
   })
+  const hasSizes = displayed.some((file) => file.size > 0 && !file.error)
+  const selectedFiles = displayed.filter((_, i) => selection[i])
+  const totalSize = selectedFiles.every((file) => file.size > 0 && !file.error)
+    ? selectedFiles.reduce((sum, file) => sum + file.size, 0)
+    : 0
   const chosen = rows.filter((_, i) => selection[i])
   const valid =
     (!preview.dynamic || confirmed.snapshot === snapshot) &&
@@ -701,19 +722,13 @@ export function FilePicker({
             )}
           </label>
         </div>
-        {selection[i] && fields.length > 0 ? (
+        {selection[i] && fields.length > 0 && (
           <Options locked={locked} t={t} fields={fields} />
-        ) : (
-          !file.options?.length &&
-          file.size > 0 && (
-            <small className="size">
-              {file.size < 1024
-                ? file.size + " B"
-                : file.size < 1048576
-                ? (file.size / 1024).toFixed(1) + " KB"
-                : (file.size / 1048576).toFixed(1) + " MB"}
-            </small>
-          )
+        )}
+        {hasSizes && (
+          <small className="size">
+            {file.size > 0 && !file.error ? formatSize(file.size) : "—"}
+          </small>
         )}
       </div>
     )
@@ -758,6 +773,9 @@ export function FilePicker({
             <span>
               {t("selected")} <b>{chosen.length}</b> / {files.length}
             </span>
+            {totalSize > 0 && (
+              <span className="total-size">{formatSize(totalSize)}</span>
+            )}
             {options.length === 1 && batch[options[0].name] != null && (
               <small>
                 {t("follows")} {follows} · {t("custom")} {overrides}

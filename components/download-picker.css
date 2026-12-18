@@ -306,7 +306,14 @@ button.close {
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
+.file-row:has(.fields):has(.size) {
+  grid-template-columns: minmax(0, 1fr) auto 76px;
+}
 .size {
+  width: 76px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 input[type="checkbox"] {
@@ -408,10 +415,17 @@ input:indeterminate::before {
   max-width: 180px;
 }
 .more {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: transparent;
   flex: none;
   color: var(--muted);
 }
-.more .icon,
+.more .icon {
+  width: 18px;
+  height: 18px;
+}
 .multi .icon {
   width: 14px;
   height: 14px;
@@ -421,7 +435,7 @@ input:indeterminate::before {
 .multi[aria-expanded="true"] {
   background: var(--hover);
 }
-.more[aria-expanded="true"] .icon,
+
 .multi[aria-expanded="true"] .icon {
   transform: rotate(180deg);
 }
@@ -567,6 +581,7 @@ footer {
   gap: 12px;
 }
 .summary {
+  flex-wrap: wrap;
   margin-inline-end: auto;
   white-space: nowrap;
 }
@@ -749,18 +764,11 @@ button.primary:hover:not(:disabled) {
   }
 }
 @container (max-width: 520px) {
-  .tree > .folder-row:has(.fields),
-  .file-row:has(.fields) {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 8px;
-    row-gap: 4px;
-  }
-  .file-row:has(.fields) .name,
   .fields {
-    padding-block: 0;
+    --available: max(32px, calc(100cqi - 204px));
   }
-  .fields {
-    --available: calc(100cqi - 16px);
+  .file-row:has(.size) .fields {
+    --available: max(32px, calc(100cqi - 280px));
   }
 }
 @media (max-height: 450px) {
