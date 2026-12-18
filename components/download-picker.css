@@ -213,7 +213,6 @@ button.close {
   z-index: 1;
   top: 0;
   background: var(--subtle);
-  padding-inline: 14px 8px;
   margin-block-end: 6px;
 }
 .body,
@@ -241,6 +240,9 @@ button.close {
 }
 .folder-text[aria-expanded="false"] .down {
   transform: rotate(-90deg);
+}
+.tree > .children {
+  padding-inline-start: 0;
 }
 .children {
   padding-inline-start: 24px;

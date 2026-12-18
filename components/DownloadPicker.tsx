@@ -30,14 +30,14 @@ export interface Catalog {
 
 type Translate = (key: string) => string
 
-function formatSize(bytes: number, estimated = false) {
+function formatSize(bytes: number) {
   const units = ["B", "KB", "MB", "GB", "TB", "PB"]
   let index = 0
   while (bytes >= 1024 && index < units.length - 1) {
     bytes /= 1024
     index++
   }
-  return (estimated ? "≈" : "") + Number(bytes.toFixed(2)) + " " + units[index]
+  return Number(bytes.toFixed(2)) + " " + units[index]
 }
 
 const glyphs = {
@@ -547,19 +547,27 @@ function Folder({
             }}
             onChange={(e) => change(e.target.checked)}
           />
-          <button
-            className="folder-text"
-            aria-label={(open ? t("collapse") : t("expand")) + " " + name}
-            title={name}
-            disabled={empty}
-            onClick={toggle}
-            aria-expanded={open}>
-            {!root && <Icon name="folder" />}
-            <span role="heading" aria-level={3}>
-              {name}
+          {root ? (
+            <span className="folder-text" title={name}>
+              <span role="heading" aria-level={3}>
+                {name}
+              </span>
             </span>
-            <Icon name="down" />
-          </button>
+          ) : (
+            <button
+              className="folder-text"
+              aria-label={(open ? t("collapse") : t("expand")) + " " + name}
+              title={name}
+              disabled={empty}
+              onClick={toggle}
+              aria-expanded={open}>
+              <Icon name="folder" />
+              <span role="heading" aria-level={3}>
+                {name}
+              </span>
+              <Icon name="down" />
+            </button>
+          )}
         </div>
         {empty ? (
           <small className="empty-folder">{t("emptyFolder")}</small>
@@ -567,7 +575,7 @@ function Folder({
           actions
         )}
       </div>
-      {open && <div className="children">{children}</div>}
+      {(root || open) && <div className="children">{children}</div>}
     </section>
   )
 }
@@ -654,7 +662,6 @@ export function FilePicker({
     })
     return effective
   })
-  const hasSizes = displayed.some((file) => file.size > 0 && !file.error)
   const selectedFiles = displayed.filter((_, i) => selection[i])
   const totalSize = selectedFiles.every((file) => file.size > 0 && !file.error)
     ? selectedFiles.reduce((sum, file) => sum + file.size, 0)
@@ -758,12 +765,8 @@ export function FilePicker({
         {selection[i] && fields.length > 0 && (
           <Options locked={locked || refreshing} t={t} fields={fields} />
         )}
-        {hasSizes && (
-          <small className="size">
-            {file.size > 0 && !file.error
-              ? formatSize(file.size, file.sizeEstimated)
-              : "—"}
-          </small>
+        {file.size > 0 && !file.error && (
+          <small className="size">{formatSize(file.size)}</small>
         )}
       </div>
     )
@@ -811,12 +814,7 @@ export function FilePicker({
               {t("selected")} <b>{chosen.length}</b> / {files.length}
             </span>
             {totalSize > 0 && (
-              <span className="total-size">
-                {formatSize(
-                  totalSize,
-                  selectedFiles.some((file) => file.sizeEstimated)
-                )}
-              </span>
+              <span className="total-size">{formatSize(totalSize)}</span>
             )}
             {options.length === 1 &&
               follows + overrides > 0 &&

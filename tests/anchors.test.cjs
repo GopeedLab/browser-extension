@@ -159,6 +159,7 @@ test("compact controls stay beside the file and overflow is reachable through Mo
   }
   const file = {
     name: "episode.mp4",
+    sizeEstimated: true,
     size: 1048576,
     thumbnail: "https://example.org/cover.jpg",
     options: [
@@ -203,7 +204,22 @@ test("compact controls stay beside the file and overflow is reachable through Mo
   assert.match(finished, /class="primary"[^>]*disabled/)
   assert.match(finished, /class="cancel">close</)
   assert.match(finished, /class="poster-trigger"/)
-  assert.match(finished, /class="folder-text"[^>]*aria-expanded="true"/)
+  assert.doesNotMatch(finished, /class="folder-text"[^>]*aria-expanded|≈/)
+  const mixed = renderToStaticMarkup(
+    createElement(FilePicker, {
+      preview: {
+        ...preview,
+        files: [
+          file,
+          { name: "unknown", size: 0 },
+          { name: "negative", size: -1 }
+        ]
+      },
+      t: (key) => key
+    })
+  )
+  assert.equal(mixed.match(/class="size"/g)?.length, 1)
+  assert.doesNotMatch(mixed, /class="total-size"|≈|>—</)
   assert.match(finished, /class="file-text"[^>]*>episode.mp4</)
   assert.match(
     markup,
