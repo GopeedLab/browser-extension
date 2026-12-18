@@ -154,14 +154,13 @@ export function createBatch(
       (preview.dynamic && res.files[index].options?.length)
     )
       req.extension = { ...req.extension, options: result.values }
-    // Preserve the original request (including labels, rawUrl and extra). An
-    // option may change the byte count, so only reuse size for fixed files.
+    // Pass the latest preview as a hint. HTTP metadata and clean EOF win.
     return {
       req,
       opts: {
         name: result.fileName,
         ...(res.name && file.path ? { path: file.path } : {}),
-        size: file.sizeEstimated || file.options?.length ? undefined : file.size
+        size: file.size > 0 && /^https?:/i.test(req.url) ? file.size : undefined
       }
     }
   })
