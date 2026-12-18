@@ -30,14 +30,14 @@ export interface Catalog {
 
 type Translate = (key: string) => string
 
-function formatSize(bytes: number) {
+function formatSize(bytes: number, estimated = false) {
   const units = ["B", "KB", "MB", "GB", "TB", "PB"]
   let index = 0
   while (bytes >= 1024 && index < units.length - 1) {
     bytes /= 1024
     index++
   }
-  return Number(bytes.toFixed(2)) + " " + units[index]
+  return (estimated ? "≈" : "") + Number(bytes.toFixed(2)) + " " + units[index]
 }
 
 const glyphs = {
@@ -572,10 +572,14 @@ function Folder({
   )
 }
 
+type PreviewUpdate =
+  | Preview["files"]
+  | { replacement: Preview; previous: number[] }
+
 export function FilePicker({
   creating = false,
   finished = false,
-  preview,
+  preview: initialPreview,
   refresh,
   submit,
   close,
@@ -584,11 +588,13 @@ export function FilePicker({
   creating?: boolean
   finished?: boolean
   preview: Preview
-  refresh?: (selection: Selection) => Promise<Preview["files"]>
+  refresh?: (selection: Selection) => Promise<PreviewUpdate>
   submit: (selection: Selection) => void
   close: () => void
   t: Translate
 }) {
+  const [preview, setPreview] = useState(initialPreview)
+  const [refreshing, setRefreshing] = useState(false)
   const { files, options = [] } = preview
   const locked = creating || finished
   const [selection, setSelection] = useState(() => files.map(() => true))
@@ -602,15 +608,35 @@ export function FilePicker({
     [batch, edits, files]
   )
   const [confirmed, setConfirmed] = useState({ snapshot, files })
+  const replaced = useRef(false)
   const last = useRef(snapshot)
   useEffect(() => {
+    if (replaced.current) {
+      replaced.current = false
+      last.current = snapshot
+      setConfirmed({ snapshot, files })
+      return
+    }
     if (locked || !preview.dynamic || !refresh || last.current === snapshot)
       return
     let stale = false
     const timer = setTimeout(async () => {
       last.current = snapshot
-      const files = await refresh(snapshot)
-      if (!stale) setConfirmed({ snapshot, files })
+      setRefreshing(true)
+      const result = await refresh(snapshot)
+      if (stale) return
+      setRefreshing(false)
+      if (Array.isArray(result)) {
+        setConfirmed({ snapshot, files: result })
+        return
+      }
+      const { replacement, previous } = result
+      replaced.current = true
+      setPreview(replacement)
+      setBatch(initialValues(replacement.options))
+      setSelection((current) => previous.map((i) => i < 0 || current[i]))
+      setEdits(Object.fromEntries(previous.map((i, j) => [j, edits[i] ?? {}])))
+      setConfirmed({ snapshot, files: replacement.files })
     }, 100)
     return () => {
       stale = true
@@ -658,7 +684,14 @@ export function FilePicker({
     const matching = chosen.flatMap((row) =>
       row.states.filter((s) => compatible(s.field, field))
     )
-    if (chosen.length && !matching.length) return []
+    if (
+      chosen.length &&
+      !matching.length &&
+      files.some(
+        (file) => file.options?.some((other) => compatible(other, field))
+      )
+    )
+      return []
     const declared = files.filter(
       (file, i) =>
         selection[i] && file.options?.some((s) => compatible(s, field))
@@ -723,11 +756,13 @@ export function FilePicker({
           </label>
         </div>
         {selection[i] && fields.length > 0 && (
-          <Options locked={locked} t={t} fields={fields} />
+          <Options locked={locked || refreshing} t={t} fields={fields} />
         )}
         {hasSizes && (
           <small className="size">
-            {file.size > 0 && !file.error ? formatSize(file.size) : "—"}
+            {file.size > 0 && !file.error
+              ? formatSize(file.size, file.sizeEstimated)
+              : "—"}
           </small>
         )}
       </div>
@@ -748,7 +783,9 @@ export function FilePicker({
           toggle(group.indexes, checked)
         }}
         actions={
-          root && <Options locked={locked} t={t} fields={batchFields} />
+          root && (
+            <Options locked={locked || refreshing} t={t} fields={batchFields} />
+          )
         }>
         {group.children.map((child) =>
           typeof child === "number" ? renderFile(child) : renderFolder(child)
@@ -774,13 +811,20 @@ export function FilePicker({
               {t("selected")} <b>{chosen.length}</b> / {files.length}
             </span>
             {totalSize > 0 && (
-              <span className="total-size">{formatSize(totalSize)}</span>
+              <span className="total-size">
+                {formatSize(
+                  totalSize,
+                  selectedFiles.some((file) => file.sizeEstimated)
+                )}
+              </span>
             )}
-            {options.length === 1 && batch[options[0].name] != null && (
-              <small>
-                {t("follows")} {follows} · {t("custom")} {overrides}
-              </small>
-            )}
+            {options.length === 1 &&
+              follows + overrides > 0 &&
+              batch[options[0].name] != null && (
+                <small>
+                  {t("follows")} {follows} · {t("custom")} {overrides}
+                </small>
+              )}
           </div>
         )}
         <button className="cancel" disabled={creating} onClick={close}>
@@ -841,8 +885,8 @@ export function openPicker(
   const root = createRoot(dialog)
   const port = chrome.runtime.connect({ name: "gopeed-anchor" })
   let revision = 0
-  let receive: (files: Preview["files"]) => void
-  function refresh(selection: Selection): Promise<Preview["files"]> {
+  let receive: (files: PreviewUpdate) => void
+  function refresh(selection: Selection): Promise<PreviewUpdate> {
     return new Promise((resolve) => {
       receive = resolve
       port.postMessage({ action: "options", selection, revision: ++revision })
@@ -924,6 +968,10 @@ export function openPicker(
     if (reply.theme) {
       theme = reply.theme
       applyTheme()
+      return
+    }
+    if (reply.replacement) {
+      if (reply.revision === revision) receive(reply)
       return
     }
     if (reply.rows) {

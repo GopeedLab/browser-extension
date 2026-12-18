@@ -23,6 +23,7 @@ const buttonStyles = `
   }
   button:focus-visible { outline:3px solid #60a5fa; outline-offset:2px; }
   button:hover { box-shadow:0 0 0 4px #55c26b33; }
+  button[data-hover-color]:is(:hover,:focus-visible) { color:var(--hover-color) !important; }
   button:active { scale:.94; }
   .logo { width:var(--icon-size,100%); height:var(--icon-size,100%); max-width:100%; max-height:100%; object-fit:contain; flex:none; }
   .logo.tinted .brand { fill:var(--icon-color); }
@@ -76,6 +77,8 @@ export function applyButtonStyle(target: CSSStyleDeclaration, style?: string) {
       if (parts.length > 4 || !parts.every((v) => inRange(v, 0, 24))) continue
     } else if (name === "border-radius") {
       if (!/^[\d.\s%px/]+$/i.test(value)) continue
+    } else if (name === "box-shadow") {
+      if (value !== "none") continue
     } else if (name === "font-weight") {
       if (!/^(normal|bold|[1-9]00)$/.test(value)) continue
     } else if (name === "border") {
@@ -91,11 +94,12 @@ export function applyButtonStyle(target: CSSStyleDeclaration, style?: string) {
         "background-color",
         "border-color",
         "color",
+        "--hover-color",
         "--icon-color"
       ].includes(name)
     ) {
       if (name === "background") name = "background-color"
-      if (name === "--icon-color" && !CSS.supports("color", value)) continue
+      if (name.startsWith("--") && !CSS.supports("color", value)) continue
       if (
         !/^(?:#[\da-f]+|[a-z]+|(?:rgba?|hsla?)\([\d.,%+\s/-]+\))$/i.test(value)
       )
@@ -214,6 +218,8 @@ function makeButton(
   const button = document.createElement("button")
   button.type = "button"
   applyButtonStyle(button.style, mount.anchor.style)
+  if (button.style.getPropertyValue("--hover-color"))
+    button.setAttribute("data-hover-color", "")
   button.setAttribute(
     "aria-label",
     title || getMessage(language, "anchor_download")

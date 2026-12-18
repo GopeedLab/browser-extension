@@ -24,6 +24,7 @@ export interface PreviewFile {
   path?: string
   name: string
   size: number
+  sizeEstimated?: boolean
   thumbnail?: string
   options?: Field[]
 }

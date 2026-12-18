@@ -105,7 +105,7 @@ export function previewFor(res: Resource): Preview {
     throw new Error("No downloadable files")
   validateFields(res.options, true)
   const files = res.files.map(
-    ({ name, path, size, options, thumbnail, req }) => {
+    ({ name, path, size, sizeEstimated, options, thumbnail, req }) => {
       if (!name || !req?.url) throw new Error("Missing file request")
       const fields = options?.map((field) => ({
         ...field,
@@ -116,6 +116,7 @@ export function previewFor(res: Resource): Preview {
         name,
         path: relativePath(path),
         size,
+        sizeEstimated,
         options: fields,
         thumbnail: previewThumbnail(thumbnail)
       }
@@ -160,7 +161,7 @@ export function createBatch(
       opts: {
         name: result.fileName,
         ...(res.name && file.path ? { path: file.path } : {}),
-        size: file.options?.length ? undefined : file.size
+        size: file.sizeEstimated || file.options?.length ? undefined : file.size
       }
     }
   })
@@ -436,15 +437,41 @@ export function registerAnchors(
         for (const file of preview.files) delete file.error
         if (changed.length) {
           const response = await connection.api.request<{
+            res?: Resource
+            previousIndexes?: number[]
             files: (PreviewFile & { index: number; error?: string })[]
           }>("POST", "/api/v1/resolve/options", {
             data: { previewId, batch, files: changed }
           })
           if (!alive || stamp !== generation) return
+          if (response.res) {
+            const next = previewFor(response.res)
+            next.dynamic = true
+            const previous = response.previousIndexes
+            if (
+              !previous ||
+              previous.length !== next.files.length ||
+              previous.some(
+                (i) => !Number.isInteger(i) || i < -1 || i >= files.length
+              )
+            )
+              throw new Error("Invalid preview mapping")
+            const values = initialValues(next.options)
+            snapshots = previous.map((i) =>
+              fingerprint(values, files[i]?.overrides ?? {})
+            )
+            pending.res = response.res
+            pending.preview = next
+            // Keep requests and credentials in the background, as on initial resolve.
+            return { revision: message.revision, replacement: next, previous }
+          }
           if (response.files.length !== changed.length)
             throw new Error("Incomplete preview")
           response.files.forEach(
-            ({ index, name, size, thumbnail, options, error }, i) => {
+            (
+              { index, name, size, sizeEstimated, thumbnail, options, error },
+              i
+            ) => {
               if (index !== changed[i].index)
                 throw new Error("Invalid preview index")
               if (error) {
@@ -457,6 +484,7 @@ export function registerAnchors(
                 index,
                 name,
                 size,
+                sizeEstimated,
                 thumbnail: previewThumbnail(thumbnail),
                 options
               })

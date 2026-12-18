@@ -1206,3 +1206,112 @@ test("only a rejected or empty batch can retry on the same live preview", async 
     assert.equal(releases, 1)
   }
 })
+
+test("resource edits replace requests in the background and expose only sanitized file data", async () => {
+  let discover, connect, receive, respond, created
+  const runtime = {
+    id: "test",
+    onMessage: { addListener: (fn) => (discover = fn) },
+    onConnect: { addListener: (fn) => (connect = fn) }
+  }
+  const toggle = {
+    name: "danmaku",
+    title: "Danmaku",
+    type: "boolean",
+    value: false
+  }
+  const video = {
+    name: "video.mp4",
+    size: 1234,
+    sizeEstimated: true,
+    req: { url: watch.href }
+  }
+  const xml = {
+    name: "chat.xml",
+    size: 0,
+    req: {
+      url: "https://example.org/chat",
+      extra: { header: { Cookie: "private" } }
+    }
+  }
+  const api = {
+    async request(method, path, input) {
+      if (path === "/api/v1/extensions/anchors/match") return [button]
+      if (path === "/api/v1/resolve")
+        return { previewId: "held", res: { files: [video], options: [toggle] } }
+      if (path === "/api/v1/resolve/options")
+        return {
+          res: { files: [xml, video], options: [{ ...toggle, value: true }] },
+          files: [],
+          previousIndexes: [-1, 0]
+        }
+      if (path === "/api/v1/tasks/batch") {
+        created = input.data
+        return { taskIds: ["dm", "mp4"] }
+      }
+    }
+  }
+  anchorBackground(runtime)(
+    async () => ({
+      enabled: true,
+      excludeDomains: {},
+      remote: { enabled: false }
+    }),
+    async () => ({ key: "test", api }),
+    () => false
+  )
+  const sender = {
+    id: runtime.id,
+    frameId: 0,
+    tab: { id: 2 },
+    url: watch.href
+  }
+  const { scope } = await new Promise((reply) =>
+    discover({ name: "gopeed-anchors", page: watch.href }, sender, reply)
+  )
+  connect({
+    name: "gopeed-anchor",
+    sender,
+    postMessage: (msg) => respond(msg),
+    onDisconnect: { addListener() {} },
+    onMessage: { addListener: (fn) => (receive = fn) }
+  })
+  const send = (msg) =>
+    new Promise((reply) => {
+      respond = reply
+      receive(msg)
+    })
+  assert.ok(
+    (
+      await send({
+        action: "resolve",
+        page: watch.href,
+        scope,
+        identity: button.identity,
+        anchorId: button.anchor.id,
+        userAgent: "Test"
+      })
+    ).preview
+  )
+
+  const batch = { danmaku: true }
+  const update = await send({
+    action: "options",
+    revision: 1,
+    selection: { batch, files: [{ index: 0, overrides: {} }] }
+  })
+  assert.equal(update.replacement.files[0].name, "chat.xml")
+  assert.doesNotMatch(JSON.stringify(update), /private|Cookie|"req"/)
+  assert.equal(update.replacement.files[1].sizeEstimated, true)
+  const result = await send({
+    action: "create",
+    selection: {
+      batch,
+      files: [0, 1].map((index) => ({ index, overrides: {} }))
+    }
+  })
+  assert.equal(result.created, 2)
+  assert.equal(created.reqs[0].req.url, xml.req.url)
+  assert.equal(created.reqs[1].opts.size, undefined)
+  assert.doesNotMatch(JSON.stringify(created), /danmaku/)
+})
