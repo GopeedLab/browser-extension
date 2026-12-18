@@ -266,9 +266,6 @@
   "anchor_default": {
     "message": "File defaults"
   },
-  "anchor_reset": {
-    "message": "Reset"
-  },
   "anchor_follows": {
     "message": "Following batch"
   },

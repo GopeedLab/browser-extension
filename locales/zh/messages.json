@@ -266,9 +266,6 @@
   "anchor_default": {
     "message": "各文件默认值"
   },
-  "anchor_reset": {
-    "message": "重置"
-  },
   "anchor_follows": {
     "message": "跟随批量设置"
   },

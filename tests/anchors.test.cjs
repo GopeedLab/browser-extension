@@ -189,6 +189,7 @@ test("compact controls stay beside the file and overflow is reachable through Mo
   const finished = renderToStaticMarkup(
     createElement(FilePicker, { preview, finished: true, t: (key) => key })
   )
+  assert.doesNotMatch(finished, /value="reset"|class="reset"/)
   assert.match(finished, /class="primary"[^>]*disabled/)
   assert.match(finished, /class="cancel">close</)
   assert.match(finished, /class="poster-trigger"/)

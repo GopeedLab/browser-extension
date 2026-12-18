@@ -445,8 +445,7 @@ input:indeterminate::before {
     0 6px 24px #0002,
     0 0 0 1px var(--control);
 }
-.multi-menu label,
-.multi-menu button {
+.multi-menu label {
   width: 100%;
   min-height: 32px;
   padding: 6px 9px;
@@ -456,11 +455,6 @@ input:indeterminate::before {
 .multi-menu label:hover,
 .multi-menu label:focus-within {
   background: var(--subtle);
-}
-.multi-menu button {
-  color: var(--muted);
-  justify-content: flex-start;
-  font-size: 12px;
 }
 .more-menu {
   width: 280px;
@@ -482,11 +476,6 @@ input:indeterminate::before {
 .more-menu .multi {
   margin-inline-start: auto;
 }
-button.reset {
-  padding: 5px;
-  color: var(--muted);
-}
-button.reset .icon,
 .select .icon {
   width: 14px;
   height: 14px;

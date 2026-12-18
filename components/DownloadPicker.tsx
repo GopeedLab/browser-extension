@@ -35,8 +35,7 @@ const glyphs = {
   down: "m6 9 6 6 6-6",
   folder:
     "M3 6a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h19",
-  file: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM14 3v6h6M8 13h8M8 17h5",
-  reset: "M3 10a9 9 0 1 1 2.4 8.1M3 4v6h6"
+  file: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM14 3v6h6M8 13h8M8 17h5"
 }
 
 function Icon({ name }: { name: keyof typeof glyphs }) {
@@ -258,17 +257,13 @@ function Dropdown({
 interface FieldProps {
   state: FieldState
   change: (value: Value) => void
-  reset: () => void
   count?: (value: Value) => string
-  followsBatch?: boolean
 }
 
 function OptionField({
   state,
   change,
-  reset,
   count,
-  followsBatch,
   expanded,
   t
 }: FieldProps & { t: Translate; expanded?: boolean }) {
@@ -278,15 +273,6 @@ function OptionField({
   const title = field.title + (required && empty ? " *" : "")
   const placeholder = count ? t("default") : t("choose")
   const selected = Array.isArray(value) ? value : []
-  const editable = count ? value != null : source === "override"
-  // A second click already restores a two-state switch to its file default.
-  const reversible =
-    field.type === "boolean" && !count && !followsBatch && field.value != null
-  const resetTitle = count
-    ? t("default")
-    : followsBatch
-    ? t("follows")
-    : t("reset")
   const select = field.type !== "boolean" && !!field.options?.length
   const selectedLabels = field.multiple
     ? choices
@@ -307,22 +293,6 @@ function OptionField({
         (!select || (expanded && !field.multiple)) && (
           <span className="field-heading">{title}</span>
         )}
-      {editable && !select && !(reversible && value !== field.value) && (
-        <button
-          type="button"
-          className="reset"
-          aria-label={resetTitle}
-          title={resetTitle}
-          onClick={(event) => {
-            // The reset button disappears. Keep keyboard focus in the dialog.
-            event.currentTarget.parentElement
-              ?.querySelector<HTMLElement>('select, input, [role="switch"]')
-              ?.focus({ preventScroll: true })
-            reset()
-          }}>
-          <Icon name="reset" />
-        </button>
-      )}
       {field.type === "boolean" ? (
         <button
           type="button"
@@ -330,11 +300,7 @@ function OptionField({
           aria-checked={value === true}
           aria-invalid={!valid}
           className="toggle"
-          onClick={() => {
-            const next = value !== true
-            if (reversible && next === field.value) reset()
-            else change(next)
-          }}>
+          onClick={() => change(value !== true)}>
           <span>{title}</span>
           <span className="track" aria-hidden="true" />
         </button>
@@ -368,11 +334,6 @@ function OptionField({
                 </label>
               )
           )}
-          {editable && (
-            <button type="button" onClick={reset}>
-              {resetTitle}
-            </button>
-          )}
         </Dropdown>
       ) : field.options?.length ? (
         <div className="select">
@@ -391,16 +352,14 @@ function OptionField({
                 .join(" · ")
             }
             value={index}
-            onChange={(e) => {
-              if (e.target.value === "reset") reset()
-              else change(choices[Number(e.target.value)]?.value ?? null)
-            }}>
+            onChange={(e) =>
+              change(choices[Number(e.target.value)]?.value ?? null)
+            }>
             {index < 0 && (
               <option value={-1} disabled>
                 {title}
               </option>
             )}
-            {editable && <option value="reset">{resetTitle}</option>}
             {!required && !count && index >= 0 && (
               <option value={-1}>{placeholder}</option>
             )}
@@ -433,7 +392,7 @@ function OptionField({
           }
         />
       )}
-      {error && <small className={valid ? "notice" : "error"}>{error}</small>}
+      {error && <small className={valid ? "fallback" : "error"}>{error}</small>}
     </div>
   )
 }
@@ -659,11 +618,8 @@ export function FilePicker({
     chosen.length > 0 &&
     chosen.every((row) => row.valid) &&
     validateBatch(options, batch)
-  function update(index: number, name: string, value?: Value) {
-    const overrides = { ...edits[index] }
-    if (value === undefined) delete overrides[name]
-    else overrides[name] = value
-    setEdits({ ...edits, [index]: overrides })
+  function update(index: number, name: string, value: Value) {
+    setEdits({ ...edits, [index]: { ...edits[index], [name]: value } })
   }
   function confirm() {
     if (!valid || locked) return
@@ -703,8 +659,7 @@ export function FilePicker({
             declared +
             ")"
           : "",
-      change,
-      reset: () => change(null)
+      change
     }
   })
   function toggle(indexes: number[], checked: boolean) {
@@ -718,11 +673,7 @@ export function FilePicker({
     const name = selection[i] ? row.fileName : file.name
     const fields = row.states.map((state) => ({
       state,
-      followsBatch:
-        batch[state.field.name] != null &&
-        options.some((field) => compatible(state.field, field)),
-      change: (v: Value) => update(i, state.field.name, v),
-      reset: () => update(i, state.field.name)
+      change: (v: Value) => update(i, state.field.name, v)
     }))
     return (
       <div key={i} className="file-row">
