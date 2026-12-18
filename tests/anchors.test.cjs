@@ -131,6 +131,16 @@ test("the row exposes active controls and submits only the enabled options", () 
   assert.deepEqual({ ...audio.values }, { mode: "audio", note: "keep private" })
 })
 
+test("fit file names by measured width while preserving both ends", () => {
+  const measure = (text) =>
+    Array.from(text).reduce((sum, c) => sum + (c === "课" ? 2 : 1), 0)
+  const name = "video.课程(P1).480p.mp4"
+  assert.equal(options.fitFileName(name, measure(name), measure), name)
+  assert.equal(options.fitFileName(name, 11, measure), "video…p.mp4")
+  assert.equal(options.fitFileName("a👨‍👩‍👧b.mp4", 5, measure), "a…p4")
+  assert.equal(options.fitFileName(name, 1, measure), "…")
+})
+
 test("compact controls stay beside the file and overflow is reachable through More", () => {
   const { createElement } = require("react")
   const { renderToStaticMarkup } = require("react-dom/server")
@@ -220,7 +230,10 @@ test("compact controls stay beside the file and overflow is reachable through Mo
   )
   assert.equal(mixed.match(/class="size"/g)?.length, 1)
   assert.doesNotMatch(mixed, /class="total-size"|≈|>—</)
-  assert.match(finished, /class="file-text"[^>]*>episode.mp4</)
+  assert.match(
+    finished,
+    /class="file-text" title="episode.mp4"[^>]*><span class="file-name">episode.mp4</
+  )
   assert.match(
     markup,
     /class="multi" aria-label="Captions" aria-expanded="false"/

@@ -239,3 +239,32 @@ export function validateBatch(fields: Field[] = [], batch: Values) {
     return field && (value == null || valid(field, value, field.options ?? []))
   })
 }
+
+// Keep the differentiating suffix (part number, quality and extension) in view.
+export function fitFileName(
+  name: string,
+  width: number,
+  measure: (value: string) => number
+) {
+  if (measure(name) <= width) return name
+  const chars =
+    typeof Intl.Segmenter === "function"
+      ? Array.from(new Intl.Segmenter().segment(name), (part) => part.segment)
+      : Array.from(name)
+  let low = 0,
+    high = chars.length - 1
+  function shorten(count: number) {
+    const tail = Math.ceil(count / 2)
+    return (
+      chars.slice(0, count - tail).join("") +
+      "…" +
+      chars.slice(chars.length - tail).join("")
+    )
+  }
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (measure(shorten(mid)) <= width) low = mid
+    else high = mid - 1
+  }
+  return shorten(low)
+}

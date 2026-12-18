@@ -8,6 +8,7 @@ import type { MatchedAnchor as Mount } from "~util/anchors"
 import {
   compatible,
   evaluate,
+  fitFileName,
   groupFiles,
   initialValues,
   supports,
@@ -38,6 +39,41 @@ function formatSize(bytes: number) {
     index++
   }
   return Number(bytes.toFixed(2)) + " " + units[index]
+}
+
+let textMetrics: CanvasRenderingContext2D | null
+
+function FileName({ name }: { name: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [display, setDisplay] = useState(name)
+  useEffect(() => {
+    const element = ref.current!
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width
+      if (!width) return
+      const context = (textMetrics ??= document
+        .createElement("canvas")
+        .getContext("2d"))
+      if (!context) return
+      const style = getComputedStyle(element)
+      context.font =
+        style.fontWeight + " " + style.fontSize + " " + style.fontFamily
+      setDisplay(
+        fitFileName(
+          name,
+          Math.floor(width) - 1,
+          (text) => context.measureText(text).width
+        )
+      )
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [name])
+  return (
+    <span className="file-name" ref={ref}>
+      {display}
+    </span>
+  )
 }
 
 const glyphs = {
@@ -753,7 +789,7 @@ export function FilePicker({
             title={name}
             dir="auto"
             htmlFor={"file-" + i}>
-            {name}
+            <FileName name={name} />
             {file.error && (
               <span className="error" role="alert">
                 {" "}
@@ -924,9 +960,16 @@ export function openPicker(
   }
   function render(message = "", success = false) {
     if (closed) return
+    const notice = message && (
+      <div className="notice" role={success ? "status" : "alert"}>
+        <span aria-hidden="true">{success ? "✓" : "!"}</span>
+        {message}
+      </div>
+    )
     root.render(
       <>
         <header>
+          {preview && notice}
           <h2 id="picker-title">{t(preview?.name ? "files" : "title")}</h2>
           <span className="provider" title={mount.title}>
             {mount.title}
@@ -935,12 +978,7 @@ export function openPicker(
             <Icon name="close" />
           </button>
         </header>
-        {message && (
-          <div className="notice" role={success ? "status" : "alert"}>
-            <span aria-hidden="true">{success ? "✓" : "!"}</span>
-            {message}
-          </div>
-        )}
+        {!preview && notice}
         {preview ? (
           <FilePicker
             creating={submitting && !finished}
