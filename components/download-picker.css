@@ -213,8 +213,22 @@ button.close {
   position: sticky;
   z-index: 1;
   top: 0;
-  background: var(--subtle);
-  margin-block-end: 6px;
+  background: var(--paper);
+  border-radius: 0;
+  margin-block-end: 4px;
+}
+.tree > .folder-row::after {
+  content: "";
+  position: absolute;
+  inset: auto 8px 0;
+  height: 1px;
+  background: var(--control);
+  pointer-events: none;
+}
+.tree > .folder-row .folder-text {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
 }
 .body,
 .children {
