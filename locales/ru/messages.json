@@ -1,4 +1,7 @@
 {
+  "anchor_openFailed": {
+    "message": "Задача добавлена. Не удалось открыть Gopeed."
+  },
   "anchor_openGopeed": {
     "message": "Открыть Gopeed"
   },

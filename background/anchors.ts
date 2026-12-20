@@ -36,6 +36,7 @@ type AnchorMessage =
     }
   | { action: "options"; revision: number; selection: Selection }
   | { action: "create"; selection: Selection }
+  | { action: "showTasks" }
 
 // Only the selected anchor can opt in. Never trust a flag from the page.
 // Resolve in the sender's own store (also isolates private tabs and containers).
@@ -171,15 +172,6 @@ export function createBatch(
   }
 }
 
-export function localTaskPath(ids: string[]) {
-  const [id] = ids
-  return ids.length === 1 &&
-    typeof id === "string" &&
-    /^[a-zA-Z0-9_-]+$/.test(id)
-    ? "/tasks/" + id
-    : "/tasks"
-}
-
 type Connect = ReturnType<typeof registerGopeedApi>
 type Connection = Awaited<ReturnType<Connect>>
 
@@ -313,6 +305,7 @@ export function registerAnchors(
     if (port.name !== "gopeed-anchor") return
     pickers.add(port)
     let alive = true
+    let localApp: Connection["app"] | undefined
     let state: "idle" | "resolving" | "ready" | "submitting" | "done" = "idle"
     let pending: {
       res: Resource
@@ -546,12 +539,22 @@ export function registerAnchors(
         }
         state = "done"
         dispose()
-        // Never send remote task IDs to the local protocol handler.
-        const taskPath =
-          !current.remote && created === batch.reqs.length
-            ? localTaskPath(result.taskIds)
-            : undefined
-        return { created, requested: batch.reqs.length, taskPath }
+        if (!current.remote && created === batch.reqs.length)
+          localApp = connection.app
+        pending = undefined
+        return { created, requested: batch.reqs.length, canShow: !!localApp }
+      }
+      // Only the same picker can open its successful local batch. The page
+      // cannot supply a route or switch to a different Gopeed connection.
+      if (message?.action === "showTasks" && state === "done" && localApp) {
+        const app = localApp
+        localApp = undefined
+        try {
+          await app.show("/tasks")
+          return { shown: true }
+        } catch {
+          return { shown: false }
+        }
       }
       throw new Error("Invalid preview operation")
     }

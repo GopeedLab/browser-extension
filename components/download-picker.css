@@ -666,14 +666,14 @@ header:has(.notice) :is(h2, .provider) {
 .notice[role="alert"] {
   --accent: var(--bad);
 }
-.notice a {
+.notice button {
   color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 3px;
   font-weight: 600;
   white-space: nowrap;
 }
-.notice a:hover {
+.notice button:hover {
   color: var(--accent);
 }
 .notice span {
@@ -735,9 +735,6 @@ header:has(.notice) :is(h2, .provider) {
 @media (max-width: 720px) {
   dialog {
     --pad: 14px;
-  }
-  .summary small {
-    display: none;
   }
   .folder-row,
   .file-row {

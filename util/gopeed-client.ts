@@ -17,10 +17,12 @@ export interface GopeedConnection {
 }
 
 type WakePolicy = "if-enabled" | "always"
+export type AppRoute = "/" | "/tasks" | "/extensions" | "/settings"
 export type BridgeCommand =
   | { action: "connection" }
   | { action: "target" }
   | { action: "wake"; target: string }
+  | { action: "show"; target: string; route?: AppRoute }
   | { action: "openCreateTask"; target: string; task: CreateTaskWithRequest }
   | {
       action: "request"
@@ -148,6 +150,9 @@ export function getGopeedClient({
         }
         if (callback) await openPanel(command, callback)
         else await call(command)
+      },
+      async show(route?: AppRoute): Promise<void> {
+        await call({ action: "show", target: await getTarget(), route })
       },
       async wake(): Promise<void> {
         await call({ action: "wake", target: await getTarget() })

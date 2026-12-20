@@ -1,4 +1,7 @@
 {
+  "anchor_openFailed": {
+    "message": "Görev eklendi. Gopeed açılamadı."
+  },
   "anchor_openGopeed": {
     "message": "Gopeed’i aç"
   },

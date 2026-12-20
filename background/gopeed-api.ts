@@ -6,7 +6,11 @@ import {
 } from "~background/native"
 import type { Settings } from "~options/types"
 import type { Server } from "~types"
-import type { BridgeCommand, GopeedConnection } from "~util/gopeed-client"
+import type {
+  AppRoute,
+  BridgeCommand,
+  GopeedConnection
+} from "~util/gopeed-client"
 import { ConnectionError } from "~util/gopeed-client"
 import Client, {
   createHttpTransport,
@@ -116,13 +120,30 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
       if ((await target(await settings())).key !== selected.key)
         throw new ConnectionError("transport", "Gopeed connection changed")
     }
-    if (command.action === "openCreateTask" || command.action === "wake") {
+    if (
+      command.action === "openCreateTask" ||
+      command.action === "wake" ||
+      command.action === "show"
+    ) {
       if ("server" in selected)
         throw new ConnectionError(
           "unsupported",
           "App commands require a local Gopeed connection"
         )
       const { session } = selected
+      if (command.action === "show") {
+        const result = await session.request(
+          { method: "show", params: { route: command.route } },
+          signal,
+          checkTarget
+        )
+        if (result.code !== 0)
+          throw new ConnectionError(
+            "unsupported",
+            result.message || "Cannot show Gopeed"
+          )
+        return
+      }
       if (command.action === "wake") {
         try {
           await session.wake(checkTarget)
@@ -303,6 +324,14 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
           request
         }) as ReturnType<RestTransport>
     })
-    return { key, api }
+    return {
+      key,
+      api,
+      app: {
+        async show(route?: AppRoute) {
+          await dispatch({ action: "show", target: key, route })
+        }
+      }
+    }
   }
 }

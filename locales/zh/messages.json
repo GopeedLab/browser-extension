@@ -245,6 +245,9 @@
   "anchor_createFailed": {
     "message": "未添加任何任务，请重新点击下载。"
   },
+  "anchor_openFailed": {
+    "message": "任务已添加，无法打开 Gopeed"
+  },
   "anchor_openGopeed": {
     "message": "打开 Gopeed"
   },

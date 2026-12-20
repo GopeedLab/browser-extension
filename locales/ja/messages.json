@@ -1,4 +1,7 @@
 {
+  "anchor_openFailed": {
+    "message": "タスクを追加しました。Gopeed を開けませんでした。"
+  },
   "anchor_openGopeed": {
     "message": "Gopeed を開く"
   },

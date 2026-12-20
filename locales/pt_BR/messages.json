@@ -1,4 +1,7 @@
 {
+  "anchor_openFailed": {
+    "message": "Tarefa adicionada. Não foi possível abrir o Gopeed."
+  },
   "anchor_openGopeed": {
     "message": "Abrir Gopeed"
   },

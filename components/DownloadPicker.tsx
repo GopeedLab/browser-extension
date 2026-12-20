@@ -832,12 +832,6 @@ export function FilePicker({
       </Folder>
     )
   }
-  const follows = chosen.filter((row) =>
-    row.states.some((s) => s.source === "batch")
-  ).length
-  const overrides = chosen.filter((row) =>
-    row.states.some((s) => s.source === "override")
-  ).length
   return (
     <>
       <div className={grouped ? "body" : "body single"}>
@@ -852,13 +846,6 @@ export function FilePicker({
             {totalSize > 0 && (
               <span className="total-size">{formatSize(totalSize)}</span>
             )}
-            {options.length === 1 &&
-              follows + overrides > 0 &&
-              batch[options[0].name] != null && (
-                <small>
-                  {t("follows")} {follows} · {t("custom")} {overrides}
-                </small>
-              )}
           </div>
         )}
         <button className="cancel" disabled={creating} onClick={close}>
@@ -953,28 +940,36 @@ export function openPicker(
     render()
     port.postMessage({ action: "create", selection })
   }
-  function finish(message: string, success = false, taskPath?: string) {
+  function finish(message: string, success = false, canShow = false) {
     if (finished || closed) return
     finished = true
     clearInterval(keepAlive)
-    render(message, success, taskPath)
-    port.disconnect()
+    render(message, success, canShow)
+    if (!canShow) port.disconnect()
   }
-  function render(message = "", success = false, taskPath?: string) {
+  function render(message = "", success = false, canShow = false) {
     if (closed) return
     window.clearTimeout(noticeTimer)
     // Keep initial resolve errors visible when there is no file tree to return to.
     if (preview && message) {
-      noticeTimer = window.setTimeout(() => render(), 5000)
+      noticeTimer = window.setTimeout(() => {
+        render()
+        if (canShow) port.disconnect()
+      }, 5000)
     }
     const notice = message && (
       <div className="notice" role={success ? "status" : "alert"}>
         <span aria-hidden="true">{success ? "✓" : "!"}</span>
         {message}
-        {success && taskPath && (
-          <a href={"gopeed://" + taskPath} rel="noreferrer">
+        {success && canShow && (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.currentTarget.disabled = true
+              port.postMessage({ action: "showTasks" })
+            }}>
             {t("openGopeed")}
-          </a>
+          </button>
         )}
       </div>
     )
@@ -1013,6 +1008,11 @@ export function openPicker(
     )
   }
   onReply(port, (reply) => {
+    if (reply.shown !== undefined) {
+      if (!reply.shown) render(t("openFailed"))
+      port.disconnect()
+      return
+    }
     if (reply.theme) {
       theme = reply.theme
       applyTheme()
@@ -1038,7 +1038,7 @@ export function openPicker(
     if (reply.error) return finish(reply.error)
     if (!submitting || !reply.requested) return finish(t("unknown"))
     if (reply.created !== reply.requested) return finish(t("partial"))
-    finish(t("created"), true, reply.taskPath)
+    finish(t("created"), true, reply.canShow)
   })
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError

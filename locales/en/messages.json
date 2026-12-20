@@ -245,6 +245,9 @@
   "anchor_createFailed": {
     "message": "No tasks added. Try downloading again."
   },
+  "anchor_openFailed": {
+    "message": "Task added. Could not open Gopeed."
+  },
   "anchor_openGopeed": {
     "message": "Open Gopeed"
   },

@@ -545,6 +545,15 @@ test("one client opens the app creation flow and creates tasks through the SDK",
   reply(port, forward, { code: 0, data: "task-id" })
   assert.equal(await result, "task-id")
 
+  const showing = client.app.show("/tasks")
+  await tick()
+  const show = port.messages.at(-1)
+  assert.equal(show.method, "show")
+  assert.equal(show.params.route, "/tasks")
+  assert.ok(!port.messages.some((m) => m.method === "wakeup"))
+  reply(port, show)
+  await showing
+
   const waking = Promise.all([client.app.wake(), client.app.wake()])
   await tick()
   assert.equal(port.messages.filter((m) => m.method === "wakeup").length, 1)

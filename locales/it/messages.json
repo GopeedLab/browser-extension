@@ -1,4 +1,7 @@
 {
+  "anchor_openFailed": {
+    "message": "Attività aggiunta. Impossibile aprire Gopeed."
+  },
   "anchor_openGopeed": {
     "message": "Apri Gopeed"
   },

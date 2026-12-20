@@ -31,14 +31,11 @@ function load(name, deps = {}, globals = {}, extension = ".ts") {
 const anchors = load("util/anchors")
 const portReply = load("util/port-reply")
 const options = load("util/download-options")
-const { previewFor, createBatch, resolveHeaders, localTaskPath } = load(
-  "background/anchors",
-  {
-    "~util/anchors": anchors,
-    "~util/download-options": options,
-    "~util/port-reply": portReply
-  }
-)
+const { previewFor, createBatch, resolveHeaders } = load("background/anchors", {
+  "~util/anchors": anchors,
+  "~util/download-options": options,
+  "~util/port-reply": portReply
+})
 const { matchRequest, validTarget } = anchors
 const { evaluate, validateFields } = options
 test("every language gets a provider sentence and leaves the supplied title intact", () => {
@@ -134,12 +131,6 @@ test("the row exposes active controls and submits only the enabled options", () 
   assert.deepEqual({ ...audio.values }, { mode: "audio", note: "keep private" })
 })
 
-test("open the new task directly or fall back to the download list", () => {
-  assert.equal(localTaskPath(["a-B_2"]), "/tasks/a-B_2")
-  assert.equal(localTaskPath(["one", "two"]), "/tasks")
-  assert.equal(localTaskPath(["../settings"]), "/tasks")
-})
-
 test("fit file names by measured width while preserving both ends", () => {
   const measure = (text) =>
     Array.from(text).reduce((sum, c) => sum + (c === "课" ? 2 : 1), 0)
@@ -214,6 +205,7 @@ test("compact controls stay beside the file and overflow is reachable through Mo
     })
   )
   assert.match(multiple, /class="total-size">2 MB</)
+  assert.doesNotMatch(multiple, /<small>follows|custom [0-9]/)
   assert.match(markup, /<label class="file-text"[^>]*for="file-0"/)
   assert.doesNotMatch(markup, /class="poster-preview"/)
   const finished = renderToStaticMarkup(
@@ -1139,6 +1131,7 @@ test("only a rejected or empty batch can retry on the same live preview", async 
     "unknown",
     "malformed"
   ]) {
+    const opened = []
     let discover, connect, receive, respond
     const runtime = {
       id: "test",
@@ -1188,7 +1181,11 @@ test("only a rejected or empty batch can retry on the same live preview", async 
           selectedServer: "https://gopeed.example.org"
         }
       }),
-      async () => ({ key: "test", api }),
+      async () => ({
+        key: "test",
+        api,
+        app: { show: async (route) => opened.push(route) }
+      }),
       () => false
     )
     const sender = {
@@ -1237,10 +1234,15 @@ test("only a rejected or empty batch can retry on the same live preview", async 
       assert.equal(releases, 0)
       const retried = await send(create)
       assert.equal(retried.created, 2)
-      assert.equal(retried.taskPath, outcome === "empty" ? undefined : "/tasks")
+      assert.equal(retried.canShow, outcome !== "empty")
+      assert.equal(opened.length, 0)
+      const reply = await send({ action: "showTasks", route: "/settings" })
+      if (outcome === "empty") assert.ok(reply.error)
+      else assert.equal(reply.shown, true)
+      assert.deepEqual(opened, outcome === "empty" ? [] : ["/tasks"])
       assert.equal(attempts, 2)
     } else {
-      assert.equal(first.taskPath, undefined)
+      assert.ok(!first.canShow)
       assert.ok(!first.retryable)
       if (outcome === "partial") assert.equal(first.created, 1)
       else assert.equal(first.uncertain, true)
