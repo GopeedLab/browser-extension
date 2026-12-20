@@ -666,6 +666,16 @@ header:has(.notice) :is(h2, .provider) {
 .notice[role="alert"] {
   --accent: var(--bad);
 }
+.notice a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.notice a:hover {
+  color: var(--accent);
+}
 .notice span {
   flex: none;
   text-align: center;

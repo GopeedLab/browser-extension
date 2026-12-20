@@ -31,11 +31,14 @@ function load(name, deps = {}, globals = {}, extension = ".ts") {
 const anchors = load("util/anchors")
 const portReply = load("util/port-reply")
 const options = load("util/download-options")
-const { previewFor, createBatch, resolveHeaders } = load("background/anchors", {
-  "~util/anchors": anchors,
-  "~util/download-options": options,
-  "~util/port-reply": portReply
-})
+const { previewFor, createBatch, resolveHeaders, localTaskPath } = load(
+  "background/anchors",
+  {
+    "~util/anchors": anchors,
+    "~util/download-options": options,
+    "~util/port-reply": portReply
+  }
+)
 const { matchRequest, validTarget } = anchors
 const { evaluate, validateFields } = options
 test("every language gets a provider sentence and leaves the supplied title intact", () => {
@@ -129,6 +132,12 @@ test("the row exposes active controls and submits only the enabled options", () 
   )
   assert.equal(audio.fileName, "episode.m4a")
   assert.deepEqual({ ...audio.values }, { mode: "audio", note: "keep private" })
+})
+
+test("open the new task directly or fall back to the download list", () => {
+  assert.equal(localTaskPath(["a-B_2"]), "/tasks/a-B_2")
+  assert.equal(localTaskPath(["one", "two"]), "/tasks")
+  assert.equal(localTaskPath(["../settings"]), "/tasks")
 })
 
 test("fit file names by measured width while preserving both ends", () => {
@@ -1174,7 +1183,10 @@ test("only a rejected or empty batch can retry on the same live preview", async 
       async () => ({
         enabled: true,
         excludeDomains: {},
-        remote: { enabled: false }
+        remote: {
+          enabled: outcome === "empty",
+          selectedServer: "https://gopeed.example.org"
+        }
       }),
       async () => ({ key: "test", api }),
       () => false
@@ -1223,9 +1235,12 @@ test("only a rejected or empty batch can retry on the same live preview", async 
     if (outcome === "rejected" || outcome === "empty") {
       assert.ok(first.retryable)
       assert.equal(releases, 0)
-      assert.equal((await send(create)).created, 2)
+      const retried = await send(create)
+      assert.equal(retried.created, 2)
+      assert.equal(retried.taskPath, outcome === "empty" ? undefined : "/tasks")
       assert.equal(attempts, 2)
     } else {
+      assert.equal(first.taskPath, undefined)
       assert.ok(!first.retryable)
       if (outcome === "partial") assert.equal(first.created, 1)
       else assert.equal(first.uncertain, true)

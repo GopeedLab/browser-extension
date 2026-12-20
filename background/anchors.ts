@@ -171,6 +171,15 @@ export function createBatch(
   }
 }
 
+export function localTaskPath(ids: string[]) {
+  const [id] = ids
+  return ids.length === 1 &&
+    typeof id === "string" &&
+    /^[a-zA-Z0-9_-]+$/.test(id)
+    ? "/tasks/" + id
+    : "/tasks"
+}
+
 type Connect = ReturnType<typeof registerGopeedApi>
 type Connection = Awaited<ReturnType<Connect>>
 
@@ -537,7 +546,12 @@ export function registerAnchors(
         }
         state = "done"
         dispose()
-        return { created, requested: batch.reqs.length }
+        // Never send remote task IDs to the local protocol handler.
+        const taskPath =
+          !current.remote && created === batch.reqs.length
+            ? localTaskPath(result.taskIds)
+            : undefined
+        return { created, requested: batch.reqs.length, taskPath }
       }
       throw new Error("Invalid preview operation")
     }

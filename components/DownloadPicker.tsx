@@ -953,24 +953,29 @@ export function openPicker(
     render()
     port.postMessage({ action: "create", selection })
   }
-  function finish(message: string, success = false) {
+  function finish(message: string, success = false, taskPath?: string) {
     if (finished || closed) return
     finished = true
     clearInterval(keepAlive)
-    render(message, success)
+    render(message, success, taskPath)
     port.disconnect()
   }
-  function render(message = "", success = false) {
+  function render(message = "", success = false, taskPath?: string) {
     if (closed) return
     window.clearTimeout(noticeTimer)
     // Keep initial resolve errors visible when there is no file tree to return to.
     if (preview && message) {
-      noticeTimer = window.setTimeout(() => render(), success ? 3000 : 5000)
+      noticeTimer = window.setTimeout(() => render(), 5000)
     }
     const notice = message && (
       <div className="notice" role={success ? "status" : "alert"}>
         <span aria-hidden="true">{success ? "✓" : "!"}</span>
         {message}
+        {success && taskPath && (
+          <a href={"gopeed://" + taskPath} rel="noreferrer">
+            {t("openGopeed")}
+          </a>
+        )}
       </div>
     )
     root.render(
@@ -1033,7 +1038,7 @@ export function openPicker(
     if (reply.error) return finish(reply.error)
     if (!submitting || !reply.requested) return finish(t("unknown"))
     if (reply.created !== reply.requested) return finish(t("partial"))
-    finish(t("created"), true)
+    finish(t("created"), true, reply.taskPath)
   })
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError
