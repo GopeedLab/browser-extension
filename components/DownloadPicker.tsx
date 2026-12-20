@@ -929,6 +929,7 @@ export function openPicker(
   let closed = false
   let submitting = false
   let finished = false
+  let noticeTimer: number | undefined
   const keepAlive = setInterval(
     () => port.postMessage({ action: "keepAlive" }),
     20000
@@ -939,6 +940,7 @@ export function openPicker(
     closed = true
     system.removeEventListener("change", applyTheme)
     clearInterval(keepAlive)
+    window.clearTimeout(noticeTimer)
     port.disconnect()
     dialog.close()
     root.unmount()
@@ -960,6 +962,11 @@ export function openPicker(
   }
   function render(message = "", success = false) {
     if (closed) return
+    window.clearTimeout(noticeTimer)
+    // Keep initial resolve errors visible when there is no file tree to return to.
+    if (preview && message) {
+      noticeTimer = window.setTimeout(() => render(), success ? 3000 : 5000)
+    }
     const notice = message && (
       <div className="notice" role={success ? "status" : "alert"}>
         <span aria-hidden="true">{success ? "✓" : "!"}</span>
