@@ -911,6 +911,8 @@ dialog.floating {
   min-height: 38px;
 }
 .compact-fields .field-heading {
+  color: var(--ink);
+  font-size: inherit;
   max-width: 45%;
 }
 .compact footer {
