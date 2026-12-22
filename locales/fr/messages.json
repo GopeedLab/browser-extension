@@ -1,4 +1,10 @@
 {
+  "anchor_openFailed": {
+    "message": "Tâche ajoutée. Impossible d’ouvrir Gopeed."
+  },
+  "anchor_openGopeed": {
+    "message": "Ouvrir Gopeed"
+  },
   "settings": {
     "message": "Paramètres"
   },
@@ -85,6 +91,9 @@
   },
   "settings_saved": {
     "message": "Paramètres enregistrés"
+  },
+  "site_enhancements": {
+    "message": "Améliorations des sites"
   },
   "download_capture": {
     "message": "Capture des téléchargements"
@@ -211,5 +220,22 @@
   },
   "language_settings": {
     "message": "Langue"
+  },
+  "anchor_download": {
+    "message": "Télécharger"
+  },
+  "anchor_more": {
+    "message": "Plus d’options"
+  },
+  "anchor_preview": {
+    "message": "Aperçu de la couverture"
+  },
+  "anchor_provider": {
+    "message": "Fonctionnalité fournie par l’extension $extension$",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

@@ -6,9 +6,18 @@ import {
 } from "~background/native"
 import type { Settings } from "~options/types"
 import type { Server } from "~types"
-import type { BridgeCommand, GopeedConnection } from "~util/gopeed-client"
+import type {
+  AppRoute,
+  BridgeCommand,
+  GopeedConnection
+} from "~util/gopeed-client"
 import { ConnectionError } from "~util/gopeed-client"
-import { createHttpTransport, type RestRequest } from "~util/gopeed-sdk"
+import Client, {
+  createHttpTransport,
+  type RestRequest,
+  type RestTransport
+} from "~util/gopeed-sdk"
+import { postReply } from "~util/port-reply"
 
 type Target =
   | { key: string; server: Server }
@@ -111,13 +120,44 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
       if ((await target(await settings())).key !== selected.key)
         throw new ConnectionError("transport", "Gopeed connection changed")
     }
-    if (command.action === "openCreateTask" || command.action === "wake") {
+    if (
+      command.action === "getStoreExtensions" ||
+      command.action === "openCreateTask" ||
+      command.action === "wake" ||
+      command.action === "show"
+    ) {
       if ("server" in selected)
         throw new ConnectionError(
           "unsupported",
           "App commands require a local Gopeed connection"
         )
       const { session } = selected
+      if (command.action === "getStoreExtensions") {
+        const result = await session.request(
+          { method: "getStoreExtensions" },
+          signal,
+          checkTarget
+        )
+        if (result.code !== 0 || !Array.isArray(result.data))
+          throw new ConnectionError(
+            "unsupported",
+            result.message || "Store cache unavailable"
+          )
+        return result.data
+      }
+      if (command.action === "show") {
+        const result = await session.request(
+          { method: "show", params: { route: command.route } },
+          signal,
+          checkTarget
+        )
+        if (result.code !== 0)
+          throw new ConnectionError(
+            "unsupported",
+            result.message || "Cannot show Gopeed"
+          )
+        return
+      }
       if (command.action === "wake") {
         try {
           await session.wake(checkTarget)
@@ -221,7 +261,7 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
   }
 
   chrome.runtime.onConnect.addListener((port) => {
-    if (port.name !== "gopeed-panel") return
+    if (port.name !== "gopeed-panel" && port.name !== "gopeed-rest") return
     if (!trusted(port.sender)) {
       port.disconnect()
       return
@@ -230,6 +270,22 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
     port.onDisconnect.addListener(() => owner.abort())
     const open = (command: BridgeCommand) => {
       port.onMessage.removeListener(open)
+      if (port.name === "gopeed-rest") {
+        dispatch(command, undefined, owner.signal).then(
+          (value) => {
+            if (!owner.signal.aborted) postReply(port, { ok: true, value })
+          },
+          (error) => {
+            if (!owner.signal.aborted)
+              postReply(port, {
+                ok: false,
+                kind: error.kind ?? "transport",
+                message: error.message
+              })
+          }
+        )
+        return
+      }
       if (command?.action !== "openCreateTask") {
         port.disconnect()
         return
@@ -267,21 +323,27 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
     port.onMessage.addListener(open)
   })
 
-  chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (message?.name !== "gopeed-rest") return
-    if (!trusted(sender)) {
-      respond({ ok: false, message: "Untrusted Gopeed request" })
-      return
+  // Background-only clients use the same target and transport checks as the
+  // management bridge. Content scripts never receive this client or its token.
+  return async (config: Settings, wake?: "always") => {
+    const { key } = await target(config)
+    const api = new Client({
+      transport: (request) =>
+        dispatch({
+          action: "request",
+          target: key,
+          wake,
+          request
+        }) as ReturnType<RestTransport>
+    })
+    return {
+      key,
+      api,
+      app: {
+        async show(route?: AppRoute) {
+          await dispatch({ action: "show", target: key, route })
+        }
+      }
     }
-    dispatch(message.command).then(
-      (value) => respond({ ok: true, value }),
-      (error) =>
-        respond({
-          ok: false,
-          kind: error.kind ?? "transport",
-          message: error.message
-        })
-    )
-    return true
-  })
+  }
 }

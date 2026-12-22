@@ -8,6 +8,7 @@ import { Storage } from "@plasmohq/storage";
 
 
 
+import { registerAnchors } from "~background/anchors";
 import { registerGopeedApi } from "~background/gopeed-api";
 import { requestServerSelection } from "~background/messages/api/select-server";
 import { skip as pressToSkip } from "~background/messages/api/skip";
@@ -132,16 +133,20 @@ async function refreshSettings(): Promise<Settings> {
   return settings
 }
 
-registerGopeedApi(refreshSettings)
+const updatePickerTheme = registerAnchors(
+  refreshSettings,
+  registerGopeedApi(refreshSettings),
+  isDomainMatch
+)
 
 storage.watch({
   [STORAGE_SETTINGS]: (settingsChange) => {
-    if (!settingsChange?.newValue) {
-      return
-    }
-
     const previousLanguage = settingsCache.language
-    settingsCache = getMergedSettings(settingsChange.newValue)
+    const previousTheme = settingsChange?.oldValue?.theme ?? defaultSettings.theme
+    settingsCache = getMergedSettings(settingsChange?.newValue)
+    if (previousTheme !== settingsCache.theme) {
+      updatePickerTheme(settingsCache.theme)
+    }
 
     if (previousLanguage !== settingsCache.language) {
       chrome.contextMenus.update(

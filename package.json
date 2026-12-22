@@ -29,7 +29,7 @@
     "react-file-icon": "^1.4.0",
     "react-hook-form": "^7.50.1",
     "react-hook-form-mui": "7.0.0-beta.0",
-    "@gopeed/sdk-source": "https://api.github.com/repos/GopeedLab/gopeed-js/tarball/854fd7d72d36cc5a3e1a47484e966adca2f9d0dd"
+    "@gopeed/sdk-source": "https://api.github.com/repos/GopeedLab/gopeed-js/tarball/c2fa303fa231e85fb3d47968626c8ca59595badf"
   },
   "devDependencies": {
     "@babel/core": "7.23.3",
@@ -69,6 +69,7 @@
       }
     ],
     "permissions": [
+      "cookies",
       "downloads",
       "webRequest",
       "nativeMessaging",
@@ -78,6 +79,7 @@
     "overrides": {
       "firefox": {
         "permissions": [
+          "cookies",
           "downloads",
           "webRequest",
           "webRequestBlocking",

@@ -1,6 +1,7 @@
 import type { CreateTaskWithRequest } from "@gopeed/types"
 
 import Client, { type RestRequest } from "~util/gopeed-sdk"
+import { onReply } from "~util/port-reply"
 
 export interface AppEvent {
   type: string
@@ -16,10 +17,28 @@ export interface GopeedConnection {
 }
 
 type WakePolicy = "if-enabled" | "always"
+export type AppRoute = "/" | "/tasks" | "/extensions" | "/settings"
+export interface StoreExtension {
+  identity: string
+  title: string
+  name: string
+  author: string
+  description: string
+  version: string
+  icon?: string
+  repoUrl?: string
+  /** Public store manifest, absent for entries awaiting a sync. */
+  manifest?: Record<string, unknown> & {
+    browser?: { anchors?: import("./anchors").PageAnchor[] }
+    scripts?: { event: string; match?: { urls?: string[] } }[]
+  }
+}
 export type BridgeCommand =
+  | { action: "getStoreExtensions"; target: string }
   | { action: "connection" }
   | { action: "target" }
   | { action: "wake"; target: string }
+  | { action: "show"; target: string; route?: AppRoute }
   | { action: "openCreateTask"; target: string; task: CreateTaskWithRequest }
   | {
       action: "request"
@@ -51,22 +70,24 @@ async function call<T>(command: BridgeCommand): Promise<T> {
       : "transport"
   type Reply = { ok: boolean; value?: T; kind?: FailureKind; message?: string }
   const reply = await new Promise<Reply>((resolve, reject) => {
+    let port: chrome.runtime.Port
     try {
-      chrome.runtime.sendMessage(
-        { name: "gopeed-rest", command },
-        (response) => {
-          const error = chrome.runtime.lastError
-          if (error)
-            reject(
-              new ConnectionError(
-                lostReply,
-                error.message ?? "Gopeed connection unavailable"
-              )
-            )
-          else resolve(response)
-        }
-      )
+      port = chrome.runtime.connect({ name: "gopeed-rest" })
+      port.onDisconnect.addListener(() => {
+        reject(
+          new ConnectionError(
+            lostReply,
+            chrome.runtime.lastError?.message ?? "Gopeed connection unavailable"
+          )
+        )
+      })
+      onReply(port, (response) => {
+        resolve(response)
+        port.disconnect()
+      })
+      port.postMessage(command)
     } catch (error) {
+      port?.disconnect()
       reject(new ConnectionError("transport", (error as Error).message))
     }
   })
@@ -134,6 +155,9 @@ export function getGopeedClient({
   return {
     api,
     app: {
+      async getStoreExtensions(): Promise<StoreExtension[]> {
+        return call({ action: "getStoreExtensions", target: await getTarget() })
+      },
       async openCreateTask(
         task: CreateTaskWithRequest,
         callback?: AppEventCallback
@@ -145,6 +169,9 @@ export function getGopeedClient({
         }
         if (callback) await openPanel(command, callback)
         else await call(command)
+      },
+      async show(route?: AppRoute): Promise<void> {
+        await call({ action: "show", target: await getTarget(), route })
       },
       async wake(): Promise<void> {
         await call({ action: "wake", target: await getTarget() })

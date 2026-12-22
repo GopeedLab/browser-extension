@@ -34,6 +34,13 @@ function IndexPopup() {
     setStoredSettings((prev) => ({ ...prev, enabled: !prev.enabled }))
   }
 
+  const handleSiteEnhancementsToggle = () => {
+    setStoredSettings((prev) => ({
+      ...prev,
+      siteEnhancements: prev.siteEnhancements === false
+    }))
+  }
+
   const handleRemoteToggle = () => {
     setErrorMessage(null) // Clear previous error message
 
@@ -152,6 +159,21 @@ function IndexPopup() {
               <ListItemText
                 primary={t(settings.enabled ? "enabled" : "disabled")}
               />
+            </ListItemButton>
+          </ListItem>
+          <ListItem disablePadding>
+            <ListItemButton
+              onClick={handleSiteEnhancementsToggle}
+              role="switch"
+              aria-checked={settings.siteEnhancements}>
+              <ListItemIcon>
+                {settings.siteEnhancements ? (
+                  <CheckCircle color="success" />
+                ) : (
+                  <Cancel color="error" />
+                )}
+              </ListItemIcon>
+              <ListItemText primary={t("site_enhancements")} />
             </ListItemButton>
           </ListItem>
           <ListItem disablePadding>

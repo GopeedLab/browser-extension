@@ -1,4 +1,10 @@
 {
+  "anchor_openFailed": {
+    "message": "タスクを追加しました。Gopeed を開けませんでした。"
+  },
+  "anchor_openGopeed": {
+    "message": "Gopeed を開く"
+  },
   "settings": {
     "message": "設定"
   },
@@ -85,6 +91,9 @@
   },
   "settings_saved": {
     "message": "設定を保存しました"
+  },
+  "site_enhancements": {
+    "message": "サイト機能の拡張"
   },
   "download_capture": {
     "message": "ダウンロードキャプチャ"
@@ -211,5 +220,22 @@
   },
   "language_settings": {
     "message": "言語"
+  },
+  "anchor_download": {
+    "message": "ダウンロード"
+  },
+  "anchor_more": {
+    "message": "その他のオプション"
+  },
+  "anchor_preview": {
+    "message": "カバーをプレビュー"
+  },
+  "anchor_provider": {
+    "message": "拡張機能「$extension$」が提供",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }
