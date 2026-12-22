@@ -18,8 +18,8 @@ importers:
         specifier: 11.11.0
         version: 11.11.0(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react@18.2.0)
       '@gopeed/sdk-source':
-        specifier: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/3301d6739da8d24bfc05f45fccf8c2f1efc4557d
-        version: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/3301d6739da8d24bfc05f45fccf8c2f1efc4557d
+        specifier: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/c2fa303fa231e85fb3d47968626c8ca59595badf
+        version: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/c2fa303fa231e85fb3d47968626c8ca59595badf
       '@mui/icons-material':
         specifier: ^5.15.10
         version: 5.15.10(@mui/material@5.15.10(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@emotion/styled@11.11.0(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react-dom@18.2.0(react@18.2.0))(react@18.2.0))(@types/react@18.2.37)(react@18.2.0)
@@ -397,8 +397,8 @@ packages:
   '@floating-ui/utils@0.2.1':
     resolution: {integrity: sha512-9TANp6GPoMtYzQdt54kfAyMmz1+osLlXdg2ENroU7zzrtflTLrrC/lgrIfaSe+Wu0b89GKccT7vxXA0MoAIO+Q==}
 
-  '@gopeed/sdk-source@https://api.github.com/repos/GopeedLab/gopeed-js/tarball/3301d6739da8d24bfc05f45fccf8c2f1efc4557d':
-    resolution: {tarball: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/3301d6739da8d24bfc05f45fccf8c2f1efc4557d}
+  '@gopeed/sdk-source@https://api.github.com/repos/GopeedLab/gopeed-js/tarball/c2fa303fa231e85fb3d47968626c8ca59595badf':
+    resolution: {tarball: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/c2fa303fa231e85fb3d47968626c8ca59595badf}
     version: 2.0.0
 
   '@ianvs/prettier-plugin-sort-imports@4.1.1':
@@ -3625,7 +3625,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.1': {}
 
-  '@gopeed/sdk-source@https://api.github.com/repos/GopeedLab/gopeed-js/tarball/3301d6739da8d24bfc05f45fccf8c2f1efc4557d': {}
+  '@gopeed/sdk-source@https://api.github.com/repos/GopeedLab/gopeed-js/tarball/c2fa303fa231e85fb3d47968626c8ca59595badf': {}
 
   '@ianvs/prettier-plugin-sort-imports@4.1.1(@vue/compiler-sfc@3.3.4)(prettier@3.0.3)':
     dependencies:

@@ -135,6 +135,19 @@ export function extractLabels(anchor: AnchorButton, target: Element) {
   function read(rule: ExtractRule, parent: Element): unknown {
     const start = rule.scope === "document" ? document.documentElement : parent
     const root = rule.closest ? start.closest(rule.closest) : start
+    if (rule.index) {
+      // Count only matching rows, even when the button targets a nested cell.
+      if (!root || !rule.closest || !rule.selector) {
+        if (rule.required) throw Error("Missing selection")
+        return ""
+      }
+      const rows = root.querySelectorAll(rule.selector)
+      for (let i = rows.length - 1; i >= 0; i--) {
+        if (rows[i].contains(parent)) return String(i)
+      }
+      if (rule.required) throw Error("Missing selection")
+      return ""
+    }
     const elements = !root
       ? []
       : rule.selector

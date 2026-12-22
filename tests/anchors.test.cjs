@@ -1548,3 +1548,28 @@ test("direct mode resolves once and submits a directory batch even if the tab cl
   assert.equal(batch.reqs[1].opts.path, "dir/sub")
   assert.equal(count, 1)
 })
+
+test("index counts matching rows inside the nearest container at click time", () => {
+  const position = { closest: ".list", selector: ":scope > .row", index: true }
+  const anchor = { extract: { position }, labels: { row: "{{position}}" } }
+  const row = { contains: (el) => el === target || el === row }
+  const other = { contains: () => false }
+  let rows = [row, other]
+  const list = {
+    querySelectorAll(selector) {
+      assert.equal(selector, ":scope > .row")
+      return rows
+    }
+  }
+  const target = { closest: (s) => (s === ".list" ? list : null) }
+  row.closest = target.closest
+  assert.equal(anchors.extractLabels(anchor, target).row, "0")
+  rows.reverse()
+  assert.equal(anchors.extractLabels(anchor, row).row, "1")
+  assert.equal(anchors.extractLabels(anchor, target).row, "1")
+  rows = [other]
+  assert.equal(anchors.extractLabels(anchor, target).row, "")
+  position.required = true
+  assert.throws(() => anchors.extractLabels(anchor, target))
+  assert.throws(() => anchors.extractLabels(anchor, { closest: () => null }))
+})
