@@ -148,14 +148,13 @@ test("browser anchor discovery is a passive v2 read pinned to the native session
   const h = fixture()
   const { port } = await negotiate(h)
   const { api } = await h.connect(h.settings)
-  const path = "/api/v1/extensions/anchors/match"
-  const data = { url: "https://example.org/watch/1" }
-  const offline = api.request("POST", path, { data })
+  const path = "/api/v1/extensions"
+  const offline = api.request("GET", path)
   await tick()
   reply(port, port.messages.at(-1), false)
   await assert.rejects(offline, (error) => error.kind === "not_running")
   assert.ok(!port.messages.some((m) => m.method === "wakeup"))
-  const catalog = api.request("POST", path, { data })
+  const catalog = api.request("GET", path)
   await tick()
   reply(port, port.messages.at(-1), true)
   await tick()
@@ -165,8 +164,8 @@ test("browser anchor discovery is a passive v2 read pinned to the native session
   const message = port.messages.at(-1)
   assert.equal(message.method, "forward")
   assert.equal(message.params.path, path)
-  assert.equal(message.params.method, "POST")
-  assert.deepEqual({ ...message.params.data }, data)
+  assert.equal(message.params.method, "GET")
+  assert.equal(message.params.data,undefined)
   reply(port, message, { code: 0, data: [{ identity: "demo" }] })
   assert.equal((await catalog)[0].identity, "demo")
   h.settings.remote = {
@@ -708,4 +707,16 @@ test("expired and disconnected panel callbacks cannot receive a late browser ret
     assert.deepEqual(seen, ["closed"])
     assert.equal(h.timers.size, 0)
   }
+})
+
+test("app reads cached public store manifests through the native host", async () => {
+  const h = fixture()
+  const { port } = await negotiate(h)
+  const store = h.getGopeedClient().app.getStoreExtensions()
+  await tick()
+  const request = port.messages.at(-1)
+  assert.equal(request.method, "getStoreExtensions")
+  const rows = [{ identity: "demo", manifest: { browser: { anchors: [] } } }]
+  reply(port, request, rows)
+  assert.deepEqual(await store, rows)
 })

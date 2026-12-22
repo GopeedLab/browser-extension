@@ -92,6 +92,9 @@
   "settings_saved": {
     "message": "設定を保存しました"
   },
+  "site_enhancements": {
+    "message": "サイト機能の拡張"
+  },
   "download_capture": {
     "message": "ダウンロードキャプチャ"
   },

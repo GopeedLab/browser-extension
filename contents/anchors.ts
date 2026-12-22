@@ -12,7 +12,7 @@ let unmount: () => void
 let closePicker: () => void
 let page = ""
 let revision = ""
-let nextCheck = 0
+let dirty = true
 let generation = 0
 
 function clear() {
@@ -27,10 +27,10 @@ function refresh() {
   if (page !== location.href) {
     clear()
     page = location.href
-    nextCheck = 0
+    dirty = true
   }
-  if (document.hidden || Date.now() < nextCheck) return
-  nextCheck = Date.now() + 30000
+  if (document.hidden || !dirty) return
+  dirty = false
   const id = ++generation
   try {
     chrome.runtime.sendMessage(
@@ -68,6 +68,16 @@ function refresh() {
 
 // pushState/replaceState in the page world do not dispatch popstate in the
 // isolated world. Check the URL cheaply even on pages with no current anchors.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (
+    (area === "local" &&
+      Object.keys(changes).some((key) => key.startsWith("gopeed.anchors."))) ||
+    changes["settings"]
+  ) {
+    dirty = true
+    refresh()
+  }
+})
 const timer = setInterval(refresh, 750)
 window.addEventListener("popstate", refresh)
 window.addEventListener("hashchange", refresh)

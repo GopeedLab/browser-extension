@@ -121,6 +121,7 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
         throw new ConnectionError("transport", "Gopeed connection changed")
     }
     if (
+      command.action === "getStoreExtensions" ||
       command.action === "openCreateTask" ||
       command.action === "wake" ||
       command.action === "show"
@@ -131,6 +132,19 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
           "App commands require a local Gopeed connection"
         )
       const { session } = selected
+      if (command.action === "getStoreExtensions") {
+        const result = await session.request(
+          { method: "getStoreExtensions" },
+          signal,
+          checkTarget
+        )
+        if (result.code !== 0 || !Array.isArray(result.data))
+          throw new ConnectionError(
+            "unsupported",
+            result.message || "Store cache unavailable"
+          )
+        return result.data
+      }
       if (command.action === "show") {
         const result = await session.request(
           { method: "show", params: { route: command.route } },
@@ -179,10 +193,7 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
     if (command.action !== "request") throw new Error("Unknown Gopeed command")
     const { request, wake } = command
     validate(request)
-    const read =
-      request.method === "GET" ||
-      (request.method === "POST" &&
-        request.path === "/api/v1/extensions/anchors/match")
+    const read = request.method === "GET"
     if ("server" in selected) {
       try {
         return await createHttpTransport({
@@ -314,13 +325,14 @@ export function registerGopeedApi(settings: () => Promise<Settings>) {
 
   // Background-only clients use the same target and transport checks as the
   // management bridge. Content scripts never receive this client or its token.
-  return async (config: Settings) => {
+  return async (config: Settings, wake?: "always") => {
     const { key } = await target(config)
     const api = new Client({
       transport: (request) =>
         dispatch({
           action: "request",
           target: key,
+          wake,
           request
         }) as ReturnType<RestTransport>
     })

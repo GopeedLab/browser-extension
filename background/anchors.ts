@@ -2,7 +2,12 @@ import type { Request } from "@gopeed/types"
 
 import type { registerGopeedApi } from "~background/gopeed-api"
 import type { Settings } from "~options/types"
-import { matchRequest, validTarget, type MatchedAnchor } from "~util/anchors"
+import {
+  pageAnchors,
+  validTarget,
+  type InstalledExtension,
+  type MatchedAnchor
+} from "~util/anchors"
 import {
   evaluate,
   initialValues,
@@ -180,46 +185,71 @@ export function registerAnchors(
   connect: Connect,
   domainMatch: (host: string, pattern: string) => boolean
 ) {
-  let cache: {
-    key: string
-    url: string
-    expires: number
-    result: Promise<MatchedAnchor[]>
-  }
-  let currentKey: string
-  let scope: string
   const pickers = new Set<chrome.runtime.Port>()
+  const pending = new Map<string, Promise<InstalledExtension[]>>()
+  const checked = new Map<string, number>()
+  const memory = new Map<string, InstalledExtension[]>()
 
-  async function matchBrowserAnchors(
-    connection: Connection,
-    page: URL,
-    refresh: boolean
+  async function catalog(
+    getConnection: () => Promise<Connection>,
+    key: string,
+    force: boolean
   ) {
-    const data = matchRequest(page)
-    if (
-      !refresh &&
-      cache?.key === connection.key &&
-      cache.url === data.url &&
-      Date.now() < cache.expires
-    )
-      return cache.result
-    const result = connection.api.request<MatchedAnchor[]>(
-      "POST",
-      "/api/v1/extensions/anchors/match",
-      { data }
-    )
-    cache = {
-      key: connection.key,
-      url: data.url,
-      expires: Date.now() + 30000,
-      result
+    const storage = chrome.storage?.local
+    const previous =
+      memory.get(key) ??
+      ((await storage?.get(key))?.[key] as InstalledExtension[] | undefined)
+    if (!force && !pending.has(key) && Date.now() < (checked.get(key) ?? 0))
+      return previous ?? []
+    let request = pending.get(key)
+    if (force || !request) {
+      const fetchList = async () => {
+        const connection = await getConnection()
+        const rows = await connection.api.request<InstalledExtension[]>(
+          "GET",
+          "/api/v1/extensions"
+        )
+        if (!Array.isArray(rows)) throw new Error("Invalid extension list")
+        const list = rows.map(
+          ({ identity, title, version, disabled, browser }) => ({
+            identity,
+            title,
+            version,
+            disabled: !!disabled,
+            ...(Array.isArray(browser?.anchors)
+              ? {
+                  browser: {
+                    anchors: browser.anchors.filter(
+                      (a) =>
+                        Array.isArray(a.urls) &&
+                        Array.isArray(a.mounts) &&
+                        a.mounts.length &&
+                        (!a.excludeUrls || Array.isArray(a.excludeUrls))
+                    )
+                  }
+                }
+              : {})
+          })
+        )
+        if (pending.get(key) === request) {
+          memory.set(key, list)
+          checked.set(key, Date.now() + 30000)
+          if (JSON.stringify(previous) !== JSON.stringify(list))
+            await storage?.set({ [key]: list }).catch(() => {})
+        }
+        return list
+      }
+      if (!force) checked.set(key, Date.now() + 30000)
+      request = fetchList().finally(() => {
+        if (pending.get(key) === request) pending.delete(key)
+      })
+      pending.set(key, request)
     }
-    try {
-      return await result
-    } catch (error) {
-      if (cache?.result === result) cache.expires = Date.now() + 5000
-      throw error
+    if (!force && previous) {
+      void request.catch(() => {})
+      return previous
     }
+    return request
   }
 
   async function context(
@@ -245,12 +275,12 @@ export function registerAnchors(
     if (page.origin !== new URL(sender.url).origin)
       throw new Error("Page origin changed")
     const config = await settings()
-    // The page may have kept its matches for 30 seconds. Apply the current
+    // A page may still display a cached button. Apply the current
     // preference before waiting for the native connection or a slow resolve.
     if (picker && pickers.has(picker) && config.theme)
       postReply(picker, { theme: config.theme })
     if (
-      !config.enabled ||
+      config.siteEnhancements === false ||
       !["http:", "https:"].includes(page.protocol) ||
       (config.excludeDomains.enabled &&
         config.excludeDomains.list.split("\n").some((line) => {
@@ -263,28 +293,32 @@ export function registerAnchors(
         }))
     )
       throw new Error("Browser downloads disabled")
-    const connection = await connect(config)
-    if (currentKey !== connection.key) {
-      currentKey = connection.key
-      cache = undefined
-      scope = crypto.randomUUID()
-    }
-    if (expectedScope !== undefined && scope !== expectedScope)
+    const cacheKey =
+      "gopeed.anchors." +
+      (config.remote.enabled ? config.remote.selectedServer : "local")
+    const scope = cacheKey
+    if (expectedScope !== undefined && expectedScope !== scope)
       throw new Error("Gopeed connection changed")
-    const activeScope = scope
-    const matches = await matchBrowserAnchors(
-      connection,
-      page,
+    let session: Promise<Connection> | undefined
+    const getConnection = () =>
+      (session ??= connect(config, picker ? "always" : undefined))
+    const list = await catalog(
+      getConnection,
+      cacheKey,
       expectedScope !== undefined
     )
-    if (activeScope !== scope) throw new Error("Gopeed connection changed")
+    const current = await settings()
+    if (
+      current.siteEnhancements === false ||
+      (current.remote.enabled ? current.remote.selectedServer : "local") !==
+        (config.remote.enabled ? config.remote.selectedServer : "local")
+    )
+      throw new Error("Gopeed connection changed")
     return {
-      connection,
+      getConnection,
       page,
       scope,
-      mounts: matches.filter(
-        (m) => Array.isArray(m.anchor?.mounts) && m.anchor.mounts.length
-      ),
+      mounts: pageAnchors(list, page),
       language: config.language,
       theme: config.theme,
       remote: config.remote.enabled ? config.remote.selectedServer : undefined
@@ -348,11 +382,12 @@ export function registerAnchors(
         // The discovery cache may predate a permissions change.
         const target =
           message.target === undefined ? undefined : new URL(message.target)
-        const { connection, mounts, page, scope, remote } = await context(
+        const { getConnection, mounts, page, scope, remote } = await context(
           port.sender,
           message.page,
           { picker: port, expectedScope: message.scope }
         )
+        const connection = await getConnection()
         const { identity, anchorId } = message
         const mount = mounts.find(
           (m) => m.identity === identity && m.anchor.id === anchorId

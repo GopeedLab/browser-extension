@@ -18,7 +18,23 @@ export interface GopeedConnection {
 
 type WakePolicy = "if-enabled" | "always"
 export type AppRoute = "/" | "/tasks" | "/extensions" | "/settings"
+export interface StoreExtension {
+  identity: string
+  title: string
+  name: string
+  author: string
+  description: string
+  version: string
+  icon?: string
+  repoUrl?: string
+  /** Public store manifest, absent for entries awaiting a sync. */
+  manifest?: Record<string, unknown> & {
+    browser?: { anchors?: import("./anchors").PageAnchor[] }
+    scripts?: { event: string; match?: { urls?: string[] } }[]
+  }
+}
 export type BridgeCommand =
+  | { action: "getStoreExtensions"; target: string }
   | { action: "connection" }
   | { action: "target" }
   | { action: "wake"; target: string }
@@ -139,6 +155,9 @@ export function getGopeedClient({
   return {
     api,
     app: {
+      async getStoreExtensions(): Promise<StoreExtension[]> {
+        return call({ action: "getStoreExtensions", target: await getTarget() })
+      },
       async openCreateTask(
         task: CreateTaskWithRequest,
         callback?: AppEventCallback

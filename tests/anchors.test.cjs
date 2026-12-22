@@ -36,7 +36,7 @@ const { previewFor, createBatch, resolveHeaders } = load("background/anchors", {
   "~util/download-options": options,
   "~util/port-reply": portReply
 })
-const { matchRequest, validTarget } = anchors
+const { matchURL, pageAnchors, validTarget } = anchors
 const { evaluate, validateFields } = options
 test("every language gets a provider sentence and leaves the supplied title intact", () => {
   const catalogs = Object.fromEntries(
@@ -317,22 +317,48 @@ const button = {
   }
 }
 
-test("page matching sends only the HTTP origin and the entire escaped path", () => {
-  const page = new URL(
-    "https://example.org:8443/list/%E4%B8%AD%2F1/?session=private#secret"
-  )
-  assert.deepEqual(
-    { ...matchRequest(page) },
+function installed(button, urls = ["*://*.example.org/*"]) {
+  return [
     {
-      url: "https://example.org:8443/list/%E4%B8%AD%2F1/"
+      identity: button.identity,
+      title: button.title,
+      browser: { anchors: [{ ...button.anchor, urls }] }
     }
+  ]
+}
+
+test("page rules mirror Go URL patterns and ignore query strings", () => {
+  const page = new URL(
+    "https://sub.example.org:8443/list/%E4%B8%AD%2F1/?private=1#test"
+  )
+  for (const pattern of [
+    "*://*.example.org/list/中/*",
+    "https://sub.example.org:8443/list/中/1",
+    "https://*:*/list/*"
+  ])
+    assert.ok(matchURL(pattern, page), pattern)
+  for (const pattern of [
+    "http://*.example.org/*",
+    "https://example.org/*",
+    "https://*.example.org:443/*",
+    "https://*.example.org/list/中/12"
+  ])
+    assert.ok(!matchURL(pattern, page))
+  assert.ok(matchURL("https://[::1]:443/test", new URL("https://[::1]/test/")))
+  const entries = installed(button)
+  assert.equal(pageAnchors(entries, page).length, 1)
+  entries[0].browser.anchors[0].excludeUrls = ["*://*/list/*"]
+  assert.equal(pageAnchors(entries, page).length, 0)
+  assert.equal(
+    pageAnchors([{ ...installed(button)[0], disabled: true }], page).length,
+    0
   )
   for (const url of [
     "file:///watch",
     "javascript:alert(1)",
     "https://user:pass@example.org/watch"
   ]) {
-    assert.throws(() => matchRequest(new URL(url)))
+    assert.equal(matchURL("*://*/*", new URL(url)), false)
     assert.equal(
       validTarget(
         {
@@ -627,7 +653,7 @@ test("only a boolean opt-in permits reading the cookie store, UA is independent"
   }
 })
 
-function anchorBackground(runtime) {
+function anchorBackground(runtime, storage) {
   const { registerAnchors } = load(
     "background/anchors",
     {
@@ -635,7 +661,7 @@ function anchorBackground(runtime) {
       "~util/download-options": options,
       "~util/port-reply": portReply
     },
-    { chrome: { runtime }, crypto: require("node:crypto").webcrypto }
+    { chrome: { runtime, storage }, crypto: require("node:crypto").webcrypto }
   )
   return registerAnchors
 }
@@ -652,11 +678,11 @@ test("match only the page, then resolve the full row URL with the button owner",
   const sender = { id: runtime.id, frameId: 0, tab: { id: 2 }, url: page }
   const row = { ...button.anchor, source: { attribute: "href" } }
   const api = {
-    async request(method, path, { data }) {
-      assert.equal(method, "POST")
-      if (path === "/api/v1/extensions/anchors/match") {
-        calls.push({ ...data })
-        return [{ ...button, anchor: row }]
+    async request(method, path, { data } = {}) {
+      if (path === "/api/v1/extensions") {
+        assert.equal(method, "GET")
+        calls.push("list")
+        return installed({ ...button, anchor: row })
       }
       assert.equal(path, "/api/v1/resolve")
       assert.equal(data.req.extension.identity, button.identity)
@@ -709,17 +735,16 @@ test("match only the page, then resolve the full row URL with the button owner",
   assert.equal(failure.preview, undefined)
   assert.equal((await visit()).mounts.length, 1)
   assert.ok((await activate(watch.href)).preview)
-  const url = "https://example.org/list/1"
   assert.deepEqual(calls, [
-    { url },
-    { url },
+    "list",
+    "list",
     { target: "https://example.org/unsupported?private=2" },
-    { url },
+    "list",
     { target: watch.href }
   ])
 })
 
-test("only eligible pages are sent to Go and cached matches are scoped to the selected server and path", async () => {
+test("share one installed catalog per service without transmitting page URLs", async () => {
   let discover
   const runtime = {
     id: "test",
@@ -740,8 +765,8 @@ test("only eligible pages are sent to Go and cached matches are scoped to the se
       key,
       api: {
         async request(method, path, body) {
-          calls.push([key, method, path, { ...body.data }])
-          return body.data.url.endsWith("/watch") ? [button] : []
+          calls.push([key, method, path, body])
+          return installed(button, ["*://example.org/watch"])
         }
       }
     }),
@@ -759,6 +784,7 @@ test("only eligible pages are sent to Go and cached matches are scoped to the se
   assert.equal((await visit("?v=1")).mounts.length, 1)
   assert.equal((await visit("?v=2#player")).mounts.length, 1)
   assert.equal((await visit("/other?secret=1")).mounts.length, 0)
+  config.remote = { enabled: true, selectedServer: "https://second" }
   key = "second"
   await visit("/other")
   await visit("https://outside.example/watch")
@@ -769,12 +795,14 @@ test("only eligible pages are sent to Go and cached matches are scoped to the se
   sender.url = watch.href
   config.excludeDomains.enabled = false
   config.enabled = false
-  await visit("/watch")
-  const route = "/api/v1/extensions/anchors/match"
+  assert.equal((await visit("/watch")).mounts.length, 1)
+  config.siteEnhancements = false
+  assert.equal((await visit("/watch")).mounts.length, 0)
+  config.enabled = true
+  assert.equal((await visit("/watch")).mounts.length, 0)
   assert.deepEqual(calls, [
-    ["first", "POST", route, { url: "https://example.org/watch" }],
-    ["first", "POST", route, { url: "https://example.org/other" }],
-    ["second", "POST", route, { url: "https://example.org/other" }]
+    ["first", "GET", "/api/v1/extensions", undefined],
+    ["second", "GET", "/api/v1/extensions", undefined]
   ])
 })
 
@@ -791,11 +819,9 @@ test("opening a picker refreshes the theme and rejects stale cookie permissions"
   const registerAnchors = anchorBackground(runtime)
   const api = {
     async request(method, path, body) {
-      assert.equal(method, "POST")
-      if (path === "/api/v1/extensions/anchors/match") {
-        assert.deepEqual({ ...body.data }, { url: "https://example.org/watch" })
+      if (path === "/api/v1/extensions") {
         const cookies = ++lookups === 1
-        return [{ ...button, anchor: { ...button.anchor, cookies } }]
+        return installed({ ...button, anchor: { ...button.anchor, cookies } })
       }
       assert.equal(path, "/api/v1/resolve")
       sent = body.data
@@ -1143,7 +1169,7 @@ test("only a rejected or empty batch can retry on the same live preview", async 
       resolves = 0
     const api = {
       async request(method, path) {
-        if (path === "/api/v1/extensions/anchors/match") return [button]
+        if (path === "/api/v1/extensions") return installed(button)
         if (path === "/api/v1/resolve") {
           resolves++
           return {
@@ -1282,7 +1308,7 @@ test("resource edits replace requests in the background and expose only sanitize
   }
   const api = {
     async request(method, path, input) {
-      if (path === "/api/v1/extensions/anchors/match") return [button]
+      if (path === "/api/v1/extensions") return installed(button)
       if (path === "/api/v1/resolve")
         return { previewId: "held", res: { files: [video], options: [toggle] } }
       if (path === "/api/v1/resolve/options")
@@ -1361,4 +1387,55 @@ test("resource edits replace requests in the background and expose only sanitize
   assert.equal(created.reqs[0].opts.size, undefined)
   assert.equal(created.reqs[1].opts.size, 1234)
   assert.doesNotMatch(JSON.stringify(created), /danmaku/)
+})
+
+test("offline navigation after worker restart uses persisted anchor metadata", async () => {
+  const data = {}
+  const storage = {
+    local: {
+      get: async () => data,
+      set: async (items) => Object.assign(data, items)
+    }
+  }
+  async function visit(path, connect) {
+    let discover
+    const runtime = {
+      id: "test",
+      onMessage: { addListener: (fn) => (discover = fn) },
+      onConnect: { addListener() {} }
+    }
+    anchorBackground(runtime, storage)(
+      async () => ({
+        enabled: true,
+        excludeDomains: { enabled: false },
+        remote: { enabled: false }
+      }),
+      connect,
+      () => false
+    )
+    const page = new URL(path, watch).href
+    return new Promise((reply) =>
+      discover(
+        { name: "gopeed-anchors", page },
+        { id: runtime.id, frameId: 0, tab: { id: 1 }, url: page },
+        reply
+      )
+    )
+  }
+  const list = installed(button)
+  list[0].settings = { token: "private" }
+  assert.equal(
+    (
+      await visit("/first", async () => ({
+        api: { request: async () => list }
+      }))
+    ).mounts.length,
+    1
+  )
+  assert.ok(!JSON.stringify(data).includes("private"))
+  const offline = async () => {
+    throw new Error("offline")
+  }
+  assert.equal((await visit("/next", offline)).mounts.length, 1)
+  assert.equal((await visit("https://outside.test/", offline)).mounts.length, 0)
 })

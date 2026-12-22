@@ -92,6 +92,9 @@
   "settings_saved": {
     "message": "설정이 저장되었습니다"
   },
+  "site_enhancements": {
+    "message": "사이트 기능 향상"
+  },
   "download_capture": {
     "message": "다운로드 캡처"
   },

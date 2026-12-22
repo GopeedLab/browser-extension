@@ -1,7 +1,7 @@
 import type { ExtensionSetting, SettingType } from "@gopeed/types"
 
 type Scalar = string | number | boolean
-export type Value = Scalar | (number | string)[] | null
+export type Value = Scalar | number[] | string[] | null
 export type Values = Record<string, Value>
 type Condition = Record<string, Scalar[]>
 

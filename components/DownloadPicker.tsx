@@ -325,7 +325,7 @@ function OptionField({
   const empty = value == null || (Array.isArray(value) && !value.length)
   const title = field.title + (required && empty ? " *" : "")
   const placeholder = count ? t("default") : t("choose")
-  const selected = Array.isArray(value) ? value : []
+  const selected: (string | number)[] = Array.isArray(value) ? value : []
   const select = field.type !== "boolean" && !!field.options?.length
   const selectedLabels = field.multiple
     ? choices
@@ -379,11 +379,15 @@ function OptionField({
                       const next = e.target.checked
                         ? [...selected, item]
                         : selected.filter((v) => v !== item)
-                      change(count && !next.length ? null : next)
+                      if (count && !next.length) change(null)
+                      else if (next.every((v): v is string => typeof v === "string"))
+                        change(next)
+                      else if (next.every((v): v is number => typeof v === "number"))
+                        change(next)
                     }}
                   />
                   {label}
-                  {count?.([item])}
+                  {count?.(typeof item === "string" ? [item] : [item])}
                 </label>
               )
           )}
