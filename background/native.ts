@@ -112,7 +112,11 @@ export class NativeSession {
       return this.send(
         id,
         message,
-        message.method === "forward" ? 65000 : 30000,
+        message.method !== "forward"
+          ? 30000
+          : (message.params as { path?: string })?.path === "/api/v1/resolve"
+          ? 310000
+          : 65000,
         signal
       ) as Promise<HostResponse<T>>
     }

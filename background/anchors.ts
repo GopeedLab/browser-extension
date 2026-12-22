@@ -35,6 +35,8 @@ type AnchorMessage =
       userAgent: string
       page: string
       target?: string
+      labels?: Record<string, string>
+      mode?: string
       identity: string
       anchorId: string
       scope: string
@@ -339,6 +341,7 @@ export function registerAnchors(
     if (port.name !== "gopeed-anchor") return
     pickers.add(port)
     let alive = true
+    let direct = false
     let localApp: Connection["app"] | undefined
     let state: "idle" | "resolving" | "ready" | "submitting" | "done" = "idle"
     let pending: {
@@ -371,7 +374,7 @@ export function registerAnchors(
     }
     port.onDisconnect.addListener(() => {
       alive = false
-      dispose()
+      if (!direct) dispose()
       pickers.delete(port)
     })
     // Each preview belongs to a single document Port. Closing it discards the
@@ -410,8 +413,24 @@ export function registerAnchors(
           mount.anchor.cookies
         )
         if (!alive) return
+        if ((message.mode ?? "direct") !== (mount.anchor.mode ?? "direct"))
+          throw Error("Button configuration changed")
+        const labels = message.labels ?? {}
+        if (
+          Object.keys(labels).some(
+            (k) =>
+              !Object.hasOwn(mount.anchor.labels ?? {}, k) ||
+              typeof labels[k] !== "string"
+          ) ||
+          Object.keys(mount.anchor.labels ?? {}).some(
+            (k) => !Object.hasOwn(labels, k)
+          )
+        )
+          throw Error("Invalid anchor labels")
+        direct = (mount.anchor.mode ?? "direct") === "direct"
         const request = {
           req: {
+            ...(Object.keys(labels).length ? { labels } : {}),
             url: url.href,
             browser: { anchor: { id: anchorId } },
             extension: { identity, fallback: false },
@@ -433,7 +452,7 @@ export function registerAnchors(
               .catch(() => {})
           }
         }
-        if (!alive) return dispose()
+        if (!alive && !direct) return dispose()
         const preview = previewFor(res)
         if (id) {
           preview.dynamic = true
@@ -452,6 +471,29 @@ export function registerAnchors(
           page: page.href
         }
         state = "ready"
+        if (direct) {
+          const selection = {
+            batch: initialValues(preview.options),
+            files: preview.files.map((_, index) => ({ index, overrides: {} }))
+          }
+          if (
+            validateBatch(preview.options, selection.batch) &&
+            preview.files.every(
+              (file) =>
+                evaluate(
+                  file,
+                  preview.dynamic ? [] : preview.options,
+                  selection.batch,
+                  {}
+                ).valid
+            )
+          ) {
+            if (alive) postReply(port, { creating: true })
+            return handle({ action: "create", selection })
+          }
+          direct = false
+          if (!alive) return dispose()
+        }
         return { preview }
       }
       if (message?.action === "options" && state === "ready" && previewId) {
@@ -556,7 +598,7 @@ export function registerAnchors(
           )
         )
           throw new Error("Extension or Gopeed connection changed")
-        if (!alive) return
+        if (!alive && !direct) return
         const result = await connection.api.request<{ taskIds: string[] }>(
           "POST",
           "/api/v1/tasks/batch",
@@ -568,6 +610,11 @@ export function registerAnchors(
           return { uncertain: true }
         }
         const created = result.taskIds.length
+        if (!created && direct) {
+          state = "done"
+          dispose()
+          return { retryable: true }
+        }
         if (!created) {
           state = "ready"
           return { retryable: true }

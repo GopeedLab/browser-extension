@@ -312,6 +312,7 @@ const button = {
   title: "One",
   anchor: {
     id: "download",
+    mode: "picker",
     title: "Save movie",
     mounts: [{ selector: "#toolbar" }]
   }
@@ -722,6 +723,7 @@ test("match only the page, then resolve the full row URL with the button owner",
       })
       receive({
         action: "resolve",
+        mode: "picker",
         page,
         target,
         scope,
@@ -859,6 +861,7 @@ test("opening a picker refreshes the theme and rejects stale cookie permissions"
     })
     receive({
       action: "resolve",
+      mode: "picker",
       page: watch.href,
       scope: catalog.scope,
       identity: button.identity,
@@ -1239,6 +1242,7 @@ test("only a rejected or empty batch can retry on the same live preview", async 
       (
         await send({
           action: "resolve",
+          mode: "picker",
           page: watch.href,
           scope,
           identity: button.identity,
@@ -1357,6 +1361,7 @@ test("resource edits replace requests in the background and expose only sanitize
     (
       await send({
         action: "resolve",
+        mode: "picker",
         page: watch.href,
         scope,
         identity: button.identity,
@@ -1438,4 +1443,108 @@ test("offline navigation after worker restart uses persisted anchor metadata", a
   }
   assert.equal((await visit("/next", offline)).mounts.length, 1)
   assert.equal((await visit("https://outside.test/", offline)).mounts.length, 0)
+})
+
+test("one click collects only the selected rows, preserving string ids and nested names", () => {
+  const cell = (id, name) => ({
+    getAttribute: () => id,
+    querySelectorAll: () => [{ textContent: name }]
+  })
+  let chosen = [cell("9007199254740993", "foo"), cell(null, " 文档 ")]
+  const target = { querySelectorAll: () => chosen }
+  const anchor = {
+    extract: {
+      files: {
+        selector: ".selected",
+        all: true,
+        required: true,
+        fields: {
+          id: { attribute: "data-id" },
+          name: { selector: "a", text: true }
+        }
+      }
+    },
+    labels: { files: "{{files}}", action: "selected" }
+  }
+  const labels = anchors.extractLabels(anchor, target)
+  assert.deepEqual(JSON.parse(labels.files), [
+    { id: "9007199254740993", name: "foo" },
+    { id: "", name: "文档" }
+  ])
+  assert.equal(labels.action, "selected")
+  chosen = []
+  assert.throws(() => anchors.extractLabels(anchor, target))
+})
+
+test("direct mode resolves once and submits a directory batch even if the tab closes", async () => {
+  let discover, connect, send, disconnect, complete
+  const done = new Promise((resolve) => (complete = resolve))
+  const runtime = {
+    id: "test",
+    onMessage: { addListener: (fn) => (discover = fn) },
+    onConnect: { addListener: (fn) => (connect = fn) }
+  }
+  const sender = { id: runtime.id, frameId: 0, tab: { id: 1 }, url: watch.href }
+  const direct = {
+    ...button,
+    anchor: { ...button.anchor, mode: "direct", labels: { files: "{{files}}" } }
+  }
+  let count = 0
+  const api = {
+    async request(method, path, body) {
+      if (path === "/api/v1/extensions") return installed(direct)
+      if (path === "/api/v1/resolve") {
+        count++
+        assert.equal(body.data.req.labels.files, "[1,2]")
+        disconnect()
+        return {
+          res: {
+            name: "folder",
+            files: ["a", "b"].map((name) => ({
+              name,
+              path: "dir/sub",
+              req: { url: "https://example.org/" + name }
+            }))
+          }
+        }
+      }
+      if (path === "/api/v1/tasks/batch") {
+        complete(body.data)
+        return { taskIds: ["1", "2"] }
+      }
+    }
+  }
+  anchorBackground(runtime)(
+    async () => ({
+      enabled: true,
+      excludeDomains: {},
+      remote: { enabled: false }
+    }),
+    async () => ({ api, key: "test" }),
+    () => false
+  )
+  const { scope } = await new Promise((resolve) =>
+    discover({ name: "gopeed-anchors", page: watch.href }, sender, resolve)
+  )
+  connect({
+    name: "gopeed-anchor",
+    sender,
+    onDisconnect: { addListener: (fn) => (disconnect = fn) },
+    onMessage: { addListener: (fn) => (send = fn) },
+    postMessage() {}
+  })
+  send({
+    action: "resolve",
+    scope,
+    page: watch.href,
+    anchorId: direct.anchor.id,
+    identity: direct.identity,
+    mode: "direct",
+    labels: { files: "[1,2]" },
+    userAgent: "test"
+  })
+  const batch = await done
+  assert.equal(batch.reqs.length, 2)
+  assert.equal(batch.reqs[1].opts.path, "dir/sub")
+  assert.equal(count, 1)
 })

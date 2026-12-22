@@ -9,7 +9,7 @@ export const config: PlasmoCSConfig = {
 }
 
 let unmount: () => void
-let closePicker: () => void
+let closePicker: ReturnType<typeof openPicker>
 let page = ""
 let revision = ""
 let dirty = true
@@ -50,11 +50,19 @@ function refresh() {
         unmount = mountAnchors(
           catalog.mounts,
           catalog.language,
-          (mount, url) => {
+          (mount, url, button, labels) => {
+            if (closePicker?.dismissible()) closePicker()
             if (page !== location.href || closePicker) return
-            closePicker = openPicker(catalog, mount, url, () => {
-              closePicker = undefined
-            })
+            closePicker = openPicker(
+              catalog,
+              mount,
+              url,
+              button,
+              labels,
+              () => {
+                closePicker = undefined
+              }
+            )
           }
         )
       }

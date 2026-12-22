@@ -2,6 +2,7 @@ import logoSource from "data-text:~assets/anchor.svg"
 
 import { getMessage, type Language } from "~i18n"
 import {
+  extractLabels,
   validTarget,
   type AnchorMount,
   type MatchedAnchor as Mount,
@@ -11,6 +12,11 @@ import {
 const buttonStyles = `
   :host { color-scheme: light; }
   .buttons { display:flex; align-items:center; gap:6px; }
+  button:disabled {opacity:.48;cursor:not-allowed}
+  button[aria-busy] {cursor:wait;position:relative}
+  button[aria-busy] > * {visibility:hidden}
+  button[aria-busy]::after {content:"";position:absolute;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+  @keyframes spin {to{transform:rotate(1turn)}}
   button {
     all:unset; box-sizing:border-box; display:inline-flex; flex:none; align-items:center;
     justify-content:center; cursor:pointer; height:34px; width:34px;
@@ -125,7 +131,12 @@ function targetURL(mount: Mount, element: Element) {
   }
 }
 
-type Activate = (mount: Mount, url: URL) => void
+type Activate = (
+  mount: Mount,
+  url: URL,
+  button: HTMLButtonElement,
+  labels: Record<string, string>
+) => void
 type Candidate = Mount & { rule: AnchorMount }
 
 function addTooltip(button: HTMLButtonElement, text: string) {
@@ -143,7 +154,12 @@ function addTooltip(button: HTMLButtonElement, text: string) {
     if (tip.matches(":popover-open")) tip.hidePopover()
   }
   function show() {
-    if (!tip.isConnected || tip.matches(":popover-open")) return
+    if (
+      !tip.isConnected ||
+      button.hasAttribute("data-active") ||
+      tip.matches(":popover-open")
+    )
+      return
     tip.showPopover()
     const rect = button.getBoundingClientRect()
     const x = rect.left + (rect.width - tip.offsetWidth) / 2
@@ -247,7 +263,15 @@ function makeButton(
     event.stopPropagation()
     if (!event.isTrusted) return
     const url = targetURL(mount, element)
-    if (url) activate(mount, url)
+    if (!url || button.hasAttribute("aria-busy")) return
+    let labels: Record<string, string>
+    try {
+      labels = extractLabels(mount.anchor, element)
+    } catch {
+      button.disabled = true
+      return
+    }
+    activate(mount, url, button, labels)
   })
   return button
 }
@@ -307,6 +331,7 @@ const inline = new Set<Placement>([
 ])
 
 interface Group {
+  buttons?: HTMLButtonElement[]
   controller: AbortController
   host: HTMLElement
   mounts: Candidate[]
@@ -369,10 +394,12 @@ function insert(group: Group, language: Language, activate: Activate) {
   style.textContent = buttonStyles
   const buttons = document.createElement("div")
   buttons.className = "buttons"
+  group.buttons = []
   for (const mount of mounts) {
     const button = makeButton(mount, element, language, activate)
     if (mount.rule.showOn === "hover")
       revealOnHover(element, button, group.controller.signal)
+    group.buttons.push(button)
     buttons.append(button)
   }
   root.append(style, buttons)
@@ -480,7 +507,7 @@ export function mountAnchors(
           inPosition(previous) &&
           previous.mounts.length === list.length &&
           list.every((m, i) => m === previous.mounts[i])
-        const group = reuse
+        const group: Group = reuse
           ? previous
           : {
               controller: new AbortController(),
@@ -491,6 +518,15 @@ export function mountAnchors(
             }
         if (reuse) groups.get(element).delete(placement)
         else insert(group, language, activate)
+        group.buttons?.forEach((button, i) => {
+          if (!list[i].anchor.extract) return
+          try {
+            extractLabels(list[i].anchor, element)
+            button.disabled = false
+          } catch {
+            button.disabled = true
+          }
+        })
         bucket.set(placement, group)
         if (!inline.has(placement)) {
           overlays.push(group)
@@ -510,6 +546,7 @@ export function mountAnchors(
       observer.observe(root, {
         childList: true,
         subtree: true,
+        characterData: true,
         attributes: true
       })
     observe(document.documentElement)

@@ -380,9 +380,13 @@ function OptionField({
                         ? [...selected, item]
                         : selected.filter((v) => v !== item)
                       if (count && !next.length) change(null)
-                      else if (next.every((v): v is string => typeof v === "string"))
+                      else if (
+                        next.every((v): v is string => typeof v === "string")
+                      )
                         change(next)
-                      else if (next.every((v): v is number => typeof v === "number"))
+                      else if (
+                        next.every((v): v is number => typeof v === "number")
+                      )
                         change(next)
                     }}
                   />
@@ -625,6 +629,7 @@ type PreviewUpdate =
   | { replacement: Preview; previous: number[] }
 
 export function FilePicker({
+  compact = false,
   creating = false,
   finished = false,
   preview: initialPreview,
@@ -633,6 +638,7 @@ export function FilePicker({
   close,
   t
 }: {
+  compact?: boolean
   creating?: boolean
   finished?: boolean
   preview: Preview
@@ -838,11 +844,43 @@ export function FilePicker({
   }
   return (
     <>
-      <div className={grouped ? "body" : "body single"}>
-        {grouped ? renderFolder(tree) : renderFile(0)}
-      </div>
+      {compact ? (
+        <fieldset disabled={locked || refreshing} className="compact-fields">
+          {rows.map((row, i) => (
+            <div key={i}>
+              {row.states.map((state) => (
+                <OptionField
+                  key={state.field.name}
+                  expanded
+                  state={state}
+                  change={(v) => update(i, state.field.name, v)}
+                  t={t}
+                />
+              ))}
+              {displayed[i].error && (
+                <div className="error">{displayed[i].error}</div>
+              )}
+            </div>
+          ))}
+          {batchFields.map((field) => (
+            <OptionField
+              key={field.state.field.name}
+              expanded
+              {...field}
+              t={t}
+            />
+          ))}
+        </fieldset>
+      ) : (
+        <div className={grouped ? "body" : "body single"}>
+          {grouped ? renderFolder(tree) : renderFile(0)}
+        </div>
+      )}
       <footer>
-        {multiple && (
+        {compact && totalSize > 0 && (
+          <span className="summary">{formatSize(totalSize)}</span>
+        )}
+        {!compact && multiple && (
           <div className="summary" aria-live="polite">
             <span>
               {t("selected")} <b>{chosen.length}</b> / {files.length}
@@ -879,6 +917,8 @@ export function openPicker(
   catalog: Catalog,
   mount: Mount,
   url: URL,
+  button: HTMLButtonElement,
+  labels: Record<string, string>,
   onClose: () => void
 ) {
   const t = (key: string) => getMessage(catalog.language, "anchor_" + key)
@@ -892,6 +932,43 @@ export function openPicker(
   const style = document.createElement("style")
   style.textContent = styles
   const dialog = document.createElement("dialog")
+  const mode = mount.anchor.mode ?? "direct"
+  let floating = mode !== "picker"
+  let compact = false
+  const rect = button.getBoundingClientRect()
+  button.setAttribute("data-active", "")
+  button.setAttribute("aria-busy", "true")
+  function place() {
+    if (!compact || !dialog.open) return
+    const left = Math.min(
+      innerWidth - dialog.offsetWidth - 12,
+      Math.max(12, rect.right - dialog.offsetWidth)
+    )
+    const top =
+      rect.bottom + dialog.offsetHeight + 16 < innerHeight
+        ? rect.bottom + 8
+        : Math.max(8, rect.top - dialog.offsetHeight - 8)
+    dialog.style.left = left + "px"
+    dialog.style.top = top + "px"
+  }
+  const observer = new ResizeObserver(place)
+  function outside(e: Event) {
+    if (compact && !submitting && !e.composedPath().includes(host)) close()
+  }
+  function display() {
+    dialog.className = compact ? "compact" : floating ? "floating" : ""
+    if (floating || compact) {
+      if (!dialog.open) dialog.show()
+      if (compact) {
+        observer.observe(dialog)
+        place()
+        document.addEventListener("pointerdown", outside, true)
+      }
+    } else {
+      if (dialog.open) dialog.removeAttribute("open")
+      dialog.showModal()
+    }
+  }
   const system = window.matchMedia("(prefers-color-scheme: dark)")
   let theme = catalog.theme
   function applyTheme() {
@@ -929,6 +1006,11 @@ export function openPicker(
   function close() {
     if (closed) return
     closed = true
+    clearTimeout(delay)
+    observer.disconnect()
+    button.removeAttribute("data-active")
+    document.removeEventListener("pointerdown", outside, true)
+    button.removeAttribute("aria-busy")
     system.removeEventListener("change", applyTheme)
     clearInterval(keepAlive)
     window.clearTimeout(noticeTimer)
@@ -947,6 +1029,9 @@ export function openPicker(
   function finish(message: string, success = false, canShow = false) {
     if (finished || closed) return
     finished = true
+    clearTimeout(delay)
+    button.removeAttribute("aria-busy")
+    if (floating) display()
     clearInterval(keepAlive)
     render(message, success, canShow)
     if (!canShow) port.disconnect()
@@ -955,7 +1040,9 @@ export function openPicker(
     if (closed) return
     window.clearTimeout(noticeTimer)
     // Keep initial resolve errors visible when there is no file tree to return to.
-    if (preview && message) {
+    if (floating && message) {
+      noticeTimer = window.setTimeout(close, 5000)
+    } else if (preview && message) {
       noticeTimer = window.setTimeout(() => {
         render()
         if (canShow) port.disconnect()
@@ -977,11 +1064,24 @@ export function openPicker(
         )}
       </div>
     )
+    if (floating) {
+      root.render(
+        notice || (
+          <div className="status" role="status">
+            <div className="spinner" />
+            {t(submitting ? "creating" : "resolving")}
+          </div>
+        )
+      )
+      return
+    }
     root.render(
       <>
         <header>
           {preview && notice}
-          <h2 id="picker-title">{t(preview?.name ? "files" : "title")}</h2>
+          <h2 id="picker-title">
+            {compact ? t("download") : t(preview?.name ? "files" : "title")}
+          </h2>
           <span className="provider" title={mount.title}>
             {mount.title}
           </span>
@@ -992,6 +1092,7 @@ export function openPicker(
         {!preview && notice}
         {preview ? (
           <FilePicker
+            compact={compact}
             creating={submitting && !finished}
             finished={finished}
             refresh={refresh}
@@ -1014,6 +1115,7 @@ export function openPicker(
   onReply(port, (reply) => {
     if (reply.shown !== undefined) {
       if (!reply.shown) render(t("openFailed"))
+      else if (floating) close()
       port.disconnect()
       return
     }
@@ -1030,11 +1132,22 @@ export function openPicker(
       if (reply.revision === revision) receive(reply.rows)
       return
     }
+    if (reply.creating) {
+      submitting = true
+      return render()
+    }
     if (reply.preview) {
+      clearTimeout(delay)
+      button.removeAttribute("aria-busy")
       preview = reply.preview
+      floating = false
+      compact = mode === "options" && reply.preview.files.length === 1
+      if (!dialog.open || dialog.className === "floating") display()
       return render()
     }
     if (reply.uncertain) return finish(t("unknown"))
+    if (reply.retryable && floating)
+      return finish(reply.error || t("createFailed"))
     if (reply.retryable && submitting) {
       submitting = false
       return render(reply.error || t("createFailed"))
@@ -1042,7 +1155,12 @@ export function openPicker(
     if (reply.error) return finish(reply.error)
     if (!submitting || !reply.requested) return finish(t("unknown"))
     if (reply.created !== reply.requested) return finish(t("partial"))
-    finish(t("created"), true, reply.canShow)
+    finish(
+      t("created") +
+        (floating && reply.created > 1 ? " · " + reply.created : ""),
+      true,
+      reply.canShow
+    )
   })
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError
@@ -1053,10 +1171,13 @@ export function openPicker(
     close()
   })
   dialog.addEventListener("close", close)
+  const delay = floating ? window.setTimeout(display, 1000) : undefined
   render()
-  dialog.showModal()
+  if (!floating) display()
   port.postMessage({
     action: "resolve",
+    mode,
+    labels,
     userAgent: navigator.userAgent,
     page: location.href,
     scope: catalog.scope,
@@ -1064,5 +1185,5 @@ export function openPicker(
     anchorId: mount.anchor.id,
     target: mount.anchor.source ? url.href : undefined
   })
-  return close
+  return Object.assign(close, { dismissible: () => floating && finished })
 }

@@ -29,7 +29,7 @@
     "react-file-icon": "^1.4.0",
     "react-hook-form": "^7.50.1",
     "react-hook-form-mui": "7.0.0-beta.0",
-    "@gopeed/sdk-source": "https://api.github.com/repos/GopeedLab/gopeed-js/tarball/5724b3a37fa4f8e81f31ed17d12e68edbeb275d8"
+    "@gopeed/sdk-source": "https://api.github.com/repos/GopeedLab/gopeed-js/tarball/3301d6739da8d24bfc05f45fccf8c2f1efc4557d"
   },
   "devDependencies": {
     "@babel/core": "7.23.3",

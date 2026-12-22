@@ -17,7 +17,12 @@ export interface AnchorMount {
   offset?: { x: number; y: number }
 }
 
+type ExtractRule =
+  import("@gopeed/sdk-source/packages/gopeed-types/src/index").AnchorExtract
 export interface AnchorButton {
+  mode?: "direct" | "options" | "picker"
+  extract?: Record<string, ExtractRule>
+  labels?: Record<string, string>
   id: string
   mounts: AnchorMount[]
   title?: string
@@ -122,4 +127,55 @@ export function validTarget(
   url: URL
 ): boolean {
   return safeURL(url) && (!!mount.anchor.source || page.href === url.href)
+}
+
+// Read only the values declared by this button, at the instant it is clicked.
+export function extractLabels(anchor: AnchorButton, target: Element) {
+  if (!anchor.labels) return {}
+  function read(rule: ExtractRule, parent: Element): unknown {
+    const start = rule.scope === "document" ? document.documentElement : parent
+    const root = rule.closest ? start.closest(rule.closest) : start
+    const elements = !root
+      ? []
+      : rule.selector
+      ? Array.from(root.querySelectorAll(rule.selector))
+      : [root]
+    function value(el: Element) {
+      if (rule.fields)
+        return Object.fromEntries(
+          Object.entries(rule.fields).map(([key, sub]) => [key, read(sub, el)])
+        )
+      return (
+        (rule.text
+          ? el.textContent
+          : el.getAttribute(rule.attribute)
+        )?.trim() ?? ""
+      )
+    }
+    const result = rule.all
+      ? elements.map(value)
+      : elements.length
+      ? value(elements[0])
+      : ""
+    if (
+      rule.required &&
+      (result === "" ||
+        (Array.isArray(result) && (!result.length || result.includes(""))))
+    )
+      throw Error("Missing selection")
+    return result
+  }
+  const vars = new Map(
+    Object.entries(anchor.extract ?? {}).map(([k, r]) => [k, read(r, target)])
+  )
+  return Object.fromEntries(
+    Object.entries(anchor.labels).map(([key, template]) => [
+      key,
+      template.replace(/\{\{(\w+)\}\}/g, (_, name) => {
+        if (!vars.has(name)) throw Error("Unknown template variable")
+        const v = vars.get(name)
+        return typeof v === "string" ? v : JSON.stringify(v)
+      })
+    ])
+  )
 }
