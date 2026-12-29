@@ -1,4 +1,8 @@
-import type { Request } from "@gopeed/types"
+import type {
+  CreateTaskBatch,
+  CreateTaskBatchResult,
+  Request
+} from "@gopeed/types"
 
 import type { registerGopeedApi } from "~background/gopeed-api"
 import type { Settings } from "~options/types"
@@ -20,6 +24,8 @@ import {
 } from "~util/download-options"
 import { postReply } from "~util/port-reply"
 
+import { PickerTree, type Page, type Rule } from "./lazy"
+
 type ResolvedFile = PreviewFile & {
   req: Request & {
     extension?: { options?: Values; identity?: string; fallback?: boolean }
@@ -27,6 +33,7 @@ type ResolvedFile = PreviewFile & {
 }
 type Resource = Omit<Preview, "files"> & {
   files: ResolvedFile[]
+  lazyFiles?: Page
 }
 
 type AnchorMessage =
@@ -43,6 +50,8 @@ type AnchorMessage =
     }
   | { action: "options"; revision: number; selection: Selection }
   | { action: "create"; selection: Selection }
+  | { action: "page"; key: string }
+  | { action: "downloadTree"; rules: Rule[] }
   | { action: "showTasks" }
 
 // Only the selected anchor can opt in. Never trust a flag from the page.
@@ -130,7 +139,12 @@ export function previewFor(res: Resource): Preview {
       }
     }
   )
-  return { name: res.name, options: res.options, files }
+  return {
+    name: res.name,
+    options: res.options,
+    files,
+    ...(res.initialLevel ? { initialLevel: res.initialLevel } : {})
+  }
 }
 
 export function createBatch(
@@ -363,6 +377,7 @@ export function registerAnchors(
     }
     let release: (() => void) | undefined
     let previewId: string | undefined
+    let tree: PickerTree | undefined
     let generation = 0
     let latestRevision = 0
     let snapshots: string[] = []
@@ -371,6 +386,30 @@ export function registerAnchors(
     function dispose() {
       release?.()
       release = undefined
+    }
+    async function submitBatch(batch: CreateTaskBatch, remote?: string) {
+      const { connection } = pending
+      const result = await connection.api.request<CreateTaskBatchResult>(
+        "POST",
+        "/api/v1/tasks/batch",
+        { data: batch }
+      )
+      const created = Array.isArray(result?.taskIds)
+        ? result.taskIds.length
+        : undefined
+      if (created === 0 && !direct) {
+        state = "ready"
+        return { retryable: true }
+      }
+      state = "done"
+      dispose()
+      tree = undefined
+      pending = undefined
+      if (created === undefined) return { uncertain: true }
+      if (!created) return { retryable: true }
+      const requested = batch.reqs.length
+      if (!remote && created === requested) localApp = connection.app
+      return { created, requested, canShow: !!localApp }
     }
     port.onDisconnect.addListener(() => {
       alive = false
@@ -440,7 +479,12 @@ export function registerAnchors(
         const { res, previewId: id } = await connection.api.request<{
           res: Resource
           previewId?: string
-        }>("POST", "/api/v1/resolve", { data: request })
+        }>("POST", "/api/v1/resolve", {
+          data: request,
+          query: direct
+            ? undefined
+            : new URLSearchParams({ supportsLazyFiles: "true" })
+        })
         if (id) {
           previewId = id
           release = () => {
@@ -453,6 +497,30 @@ export function registerAnchors(
           }
         }
         if (!alive && !direct) return dispose()
+        if (res.lazyFiles) {
+          if (!id || direct || res.files != null)
+            throw new Error("Invalid lazy preview")
+          tree = new PickerTree(connection, id, res.name, res.options)
+          pending = {
+            request,
+            res,
+            preview: { name: res.name, files: [] },
+            connection,
+            scope,
+            identity,
+            anchorId,
+            page: page.href
+          }
+          state = "ready"
+          return {
+            lazy: {
+              name: res.name,
+              options: res.options,
+              initialLevel: res.initialLevel,
+              ...tree.add("root", res.lazyFiles)
+            }
+          }
+        }
         const preview = previewFor(res)
         if (id) {
           preview.dynamic = true
@@ -500,6 +568,11 @@ export function registerAnchors(
         const { preview, connection } = pending
         const { batch, files } = message.selection
         latestRevision = message.revision
+        if (tree)
+          return {
+            revision: message.revision,
+            rows: await tree.update(message.selection)
+          }
         const stamp = ++generation
         const changed = files.filter(
           ({ index, overrides }) =>
@@ -575,9 +648,54 @@ export function registerAnchors(
         }
         return { revision: message.revision, rows: preview.files }
       }
-      if (message?.action === "create" && state === "ready") {
+      if (message?.action === "page" && state === "ready" && tree) {
+        try {
+          return { page: await tree.load(message.key) }
+        } catch (error) {
+          return { page: { key: message.key, error: error.message } }
+        }
+      }
+      if (message?.action === "downloadTree" && state === "ready" && tree) {
         state = "submitting"
-        const { res, preview, connection, identity, anchorId } = pending
+        const { identity, anchorId, scope, page } = pending
+        let dispatching = false
+        try {
+          const batch = await tree.collect(
+            message.rules,
+            () => alive,
+            (progress) => postReply(port, { progress })
+          )
+          if (!alive || !batch) return
+          postReply(port, {
+            progress: batch.reqs.length,
+            finalSelection: {
+              count: batch.reqs.length,
+              size: batch.reqs.reduce((sum, r) => sum + (r.opts.size ?? 0), 0),
+              unknown: batch.reqs.some((r) => r.opts.size == null)
+            }
+          })
+          const current = await context(port.sender, page, {
+            expectedScope: scope
+          })
+          if (
+            current.scope !== scope ||
+            !current.mounts.some(
+              (m) => m.identity === identity && m.anchor.id === anchorId
+            )
+          )
+            throw Error("扩展或 Gopeed 连接已改变，请重新打开")
+          if (!alive) return
+          dispatching = true
+          return await submitBatch(batch, current.remote)
+        } catch (error) {
+          if (dispatching && error.kind === "outcome_unknown") throw error
+          state = "ready"
+          return { retryable: true, error: error.message }
+        }
+      }
+      if (message?.action === "create" && state === "ready" && !tree) {
+        state = "submitting"
+        const { res, preview, identity, anchorId } = pending
         if (
           previewId &&
           message.selection.files.some(
@@ -599,32 +717,7 @@ export function registerAnchors(
         )
           throw new Error("Extension or Gopeed connection changed")
         if (!alive && !direct) return
-        const result = await connection.api.request<{ taskIds: string[] }>(
-          "POST",
-          "/api/v1/tasks/batch",
-          { data: batch }
-        )
-        if (!Array.isArray(result?.taskIds)) {
-          state = "done"
-          dispose()
-          return { uncertain: true }
-        }
-        const created = result.taskIds.length
-        if (!created && direct) {
-          state = "done"
-          dispose()
-          return { retryable: true }
-        }
-        if (!created) {
-          state = "ready"
-          return { retryable: true }
-        }
-        state = "done"
-        dispose()
-        if (!current.remote && created === batch.reqs.length)
-          localApp = connection.app
-        pending = undefined
-        return { created, requested: batch.reqs.length, canShow: !!localApp }
+        return submitBatch(batch, current.remote)
       }
       // Only the same picker can open its successful local batch. The page
       // cannot supply a route or switch to a different Gopeed connection.

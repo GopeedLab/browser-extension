@@ -17,8 +17,7 @@ export interface AnchorMount {
   offset?: { x: number; y: number }
 }
 
-type ExtractRule =
-  import("@gopeed/sdk-source/packages/gopeed-types/src/index").AnchorExtract
+type ExtractRule = import("@gopeed/types").AnchorExtract
 export interface AnchorButton {
   mode?: "direct" | "options" | "picker"
   extract?: Record<string, ExtractRule>

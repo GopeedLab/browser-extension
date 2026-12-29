@@ -23,6 +23,7 @@ function load(name, deps = {}, globals = {}, extension = ".ts") {
     exports,
     require: (id) => deps[id],
     URL,
+    URLSearchParams,
     ...globals
   })
   return exports
@@ -149,6 +150,12 @@ test("compact controls stay beside the file and overflow is reachable through Mo
     {
       react: require("react"),
       "react/jsx-runtime": require("react/jsx-runtime"),
+      "./FileSelectionStats": load(
+        "components/FileSelectionStats",
+        { "react/jsx-runtime": require("react/jsx-runtime") },
+        {},
+        ".tsx"
+      ),
       "~util/download-options": options
     },
     {},
@@ -660,7 +667,10 @@ function anchorBackground(runtime, storage) {
     {
       "~util/anchors": anchors,
       "~util/download-options": options,
-      "~util/port-reply": portReply
+      "~util/port-reply": portReply,
+      "./lazy": load("background/lazy", {
+        "~util/download-options": load("util/download-options")
+      })
     },
     { chrome: { runtime, storage }, crypto: require("node:crypto").webcrypto }
   )
@@ -1152,7 +1162,12 @@ test("default and tinted buttons clone the same bundled vector without sharing c
   assert.equal(parses, 1)
 })
 
-test("only a rejected or empty batch can retry on the same live preview", async () => {
+test("ordinary previews allow retry only after rejection and open local tasks only after full success", () =>
+  checkBatchOutcome(false))
+test("lazy previews allow retry only after rejection and open local tasks only after full success", () =>
+  checkBatchOutcome(true))
+
+async function checkBatchOutcome(lazy) {
   for (const outcome of [
     "rejected",
     "empty",
@@ -1175,13 +1190,13 @@ test("only a rejected or empty batch can retry on the same live preview", async 
         if (path === "/api/v1/extensions") return installed(button)
         if (path === "/api/v1/resolve") {
           resolves++
+          const files = [0, 1].map((index) => ({
+            index,
+            name: index + ".mp4",
+            req: { url: watch.href }
+          }))
           return {
-            res: {
-              files: [0, 1].map((i) => ({
-                name: i + ".mp4",
-                req: { url: watch.href }
-              }))
-            },
+            res: lazy ? { lazyFiles: { items: files } } : { files },
             previewId: "held"
           }
         }
@@ -1229,7 +1244,9 @@ test("only a rejected or empty batch can retry on the same live preview", async 
     connect({
       name: "gopeed-anchor",
       sender,
-      postMessage: (msg) => respond(msg),
+      postMessage: (msg) => {
+        if (msg.progress === undefined) respond(msg)
+      },
       onDisconnect: { addListener() {} },
       onMessage: { addListener: (fn) => (receive = fn) }
     })
@@ -1249,15 +1266,20 @@ test("only a rejected or empty batch can retry on the same live preview", async 
           anchorId: button.anchor.id,
           userAgent: "Test"
         })
-      ).preview
+      )[lazy ? "lazy" : "preview"]
     )
-    const create = {
-      action: "create",
-      selection: {
-        batch: {},
-        files: [0, 1].map((index) => ({ index, overrides: {} }))
-      }
-    }
+    const create = lazy
+      ? {
+          action: "downloadTree",
+          rules: ["f0", "f1"].map((key) => ({ key, selected: true }))
+        }
+      : {
+          action: "create",
+          selection: {
+            batch: {},
+            files: [0, 1].map((index) => ({ index, overrides: {} }))
+          }
+        }
     const first = await send(create)
     if (outcome === "rejected" || outcome === "empty") {
       assert.ok(first.retryable)
@@ -1270,16 +1292,162 @@ test("only a rejected or empty batch can retry on the same live preview", async 
       if (outcome === "empty") assert.ok(reply.error)
       else assert.equal(reply.shown, true)
       assert.deepEqual(opened, outcome === "empty" ? [] : ["/tasks"])
+      assert.ok((await send({ action: "showTasks" })).error)
+      assert.deepEqual(opened, outcome === "empty" ? [] : ["/tasks"])
       assert.equal(attempts, 2)
     } else {
       assert.ok(!first.canShow)
       assert.ok(!first.retryable)
       if (outcome === "partial") assert.equal(first.created, 1)
       else assert.equal(first.uncertain, true)
+      assert.ok((await send({ action: "showTasks" })).error)
+      assert.deepEqual(opened, [])
       assert.equal(attempts, 1)
     }
     assert.equal(resolves, 1)
     assert.equal(releases, 1)
+  }
+}
+
+test("closing the file modal leaves the success notice and its Gopeed action alive", async () => {
+  class Element extends EventTarget {
+    dataset = {}
+    style = {}
+    setAttribute() {}
+    removeAttribute() {}
+    getBoundingClientRect() {
+      return {}
+    }
+    attachShadow() {
+      return this
+    }
+    append() {}
+    remove() {}
+    showModal() {
+      this.modal = this.open = true
+    }
+    show() {
+      this.open = true
+    }
+    close() {
+      this.open = this.modal = false
+      // Browsers dispatch close after the same dialog has reopened as a notice.
+      queueMicrotask(() => this.dispatchEvent(new Event("close")))
+    }
+  }
+
+  const react = require("react")
+  const jsx = { react, "react/jsx-runtime": require("react/jsx-runtime") }
+  const labels = require("../locales/zh/messages.json")
+  let dialog, reply, sent, view, timeout, closed
+  const port = {
+    onMessage: { addListener: (fn) => (reply = fn) },
+    onDisconnect: { addListener() {} },
+    postMessage: (msg) => (sent = msg.action),
+    disconnect() {
+      this.disconnected = true
+    }
+  }
+  const { openPicker } = load(
+    "components/DownloadPicker",
+    {
+      ...jsx,
+      "data-text:~components/download-picker.css": { default: "" },
+      "react-dom/client": {
+        createRoot: () => ({
+          render: (node) => (view = node),
+          unmount: () => (view = null)
+        })
+      },
+      "~i18n": { getMessage: (_, key) => labels[key].message },
+      "~util/port-reply": portReply,
+      "./LazyPicker": load(
+        "components/LazyPicker",
+        { ...jsx, "~util/download-options": load("util/download-options") },
+        {},
+        ".tsx"
+      )
+    },
+    {
+      chrome: { runtime: { connect: () => port } },
+      document: Object.assign(new EventTarget(), {
+        createElement: (tag) =>
+          tag === "dialog" ? (dialog = new Element()) : new Element(),
+        documentElement: new Element()
+      }),
+      location: watch,
+      navigator: { userAgent: "Test" },
+      ResizeObserver: class {
+        disconnect() {}
+      },
+      setInterval() {},
+      clearInterval() {},
+      clearTimeout() {},
+      window: {
+        matchMedia: () => new EventTarget(),
+        clearTimeout: () => (timeout = undefined),
+        setTimeout: (callback, ms) => (timeout = { callback, ms })
+      }
+    },
+    ".tsx"
+  )
+
+  for (const { lazy, partial } of [
+    { lazy: false },
+    { lazy: true },
+    { lazy: true, partial: true }
+  ]) {
+    port.disconnected = closed = false
+    const close = openPicker(
+      {},
+      button,
+      watch,
+      new Element(),
+      {},
+      () => (closed = true)
+    )
+    reply(
+      lazy ? { lazy: { key: "root", items: [] } } : { preview: { files: [] } }
+    )
+    const submit = () =>
+      react.Children.toArray(view.props.children)
+        .find((el) => el.props?.submit)
+        .props.submit([])
+    submit()
+    assert.equal(sent, lazy ? "downloadTree" : "create")
+    reply({ retryable: true })
+    assert.equal(dialog.modal, true)
+    assert.equal(close.dismissible(), false)
+    submit()
+    if (partial) {
+      reply({ created: 1, requested: 2, canShow: false })
+      assert.equal(dialog.modal, true)
+      assert.equal(close.dismissible(), false)
+      assert.equal(timeout, undefined)
+      close()
+      continue
+    }
+    reply({ created: 1, requested: 1, canShow: true })
+    await Promise.resolve()
+    assert.equal(dialog.open, true)
+    assert.equal(dialog.modal, false)
+    assert.equal(dialog.className, "floating")
+    assert.equal(close.dismissible(), true)
+    assert.equal(port.disconnected, false)
+    assert.equal(view.props.role, "status")
+    assert.equal(timeout.ms, 5000)
+    const action = react.Children.toArray(view.props.children).find(
+      (el) => el.type === "button"
+    )
+    assert.equal(action.props.children, "打开 Gopeed")
+    if (lazy) {
+      action.props.onClick({ isTrusted: true, currentTarget: {} })
+      assert.equal(sent, "showTasks")
+      reply({ shown: true })
+    } else timeout.callback()
+    assert.ok(closed)
+    assert.ok(port.disconnected)
+    assert.equal(view, null)
   }
 })
 
@@ -1572,4 +1740,380 @@ test("index counts matching rows inside the nearest container at click time", ()
   position.required = true
   assert.throws(() => anchors.extractLabels(anchor, target))
   assert.throws(() => anchors.extractLabels(anchor, { closest: () => null }))
+})
+test("lazy picker keeps raw requests in the worker and only walks selected folders at submit", async () => {
+  const { PickerTree } = load("background/lazy", {
+    "~util/download-options": load("util/download-options")
+  })
+  const file = (index) => ({
+    name: index + ".txt",
+    index,
+    path: "pkg",
+    size: 25,
+    req: { url: "https://example.org/raw/" + index }
+  })
+  const requests = []
+  const api = {
+    async loadFiles(data) {
+      requests.push(JSON.parse(JSON.stringify(data)))
+      return { items: [file(0)], nextCursor: "hidden-next" }
+    },
+    async loadSelection(data) {
+      requests.push(JSON.parse(JSON.stringify(data)))
+      return data.cursor
+        ? { files: [file(2)] }
+        : { files: [file(1)], nextCursor: "step2" }
+    }
+  }
+  const tree = new PickerTree({ api }, "session", "repo")
+  const root = tree.add("root", {
+    items: [{ folderId: "secret-dir", name: "pkg" }]
+  })
+  assert.equal(requests.length, 0)
+  const dir = root.items[0].key
+  const visible = await tree.load(dir)
+  assert.doesNotMatch(
+    JSON.stringify([root, visible]),
+    /secret-dir|https:|hidden-next/
+  )
+  const key = visible.items[0].key
+  const fileOnly = await tree.collect(
+    [{ key, selected: true }],
+    () => true,
+    () => {}
+  )
+  assert.equal(fileOnly.reqs[0].req.url, file(0).req.url)
+  assert.equal(requests.length, 1)
+  const progress = []
+  const group = await tree.collect(
+    [
+      { key: dir, selected: true },
+      { key, selected: false }
+    ],
+    () => true,
+    (n) => progress.push(n)
+  )
+  assert.deepEqual(requests, [
+    { previewId: "session", folderId: "secret-dir" },
+    {
+      previewId: "session",
+      selection: {
+        root: false,
+        folders: [{ folderId: "secret-dir", selected: true }],
+        files: [{ index: 0, selected: false }]
+      }
+    },
+    { previewId: "session", cursor: "step2" }
+  ])
+  assert.deepEqual(progress, [1, 2])
+  assert.equal(group.groupName, "repo")
+  assert.equal(group.reqs.length, 2)
+  assert.equal(group.reqs[1].opts.path, "pkg")
+  assert.equal(group.reqs[1].opts.name, "2.txt")
+  await assert.rejects(() =>
+    tree.collect(
+      [{ key: "unknown", selected: true }],
+      () => true,
+      () => {}
+    )
+  )
+  const closed = await tree.collect(
+    [{ key: dir, selected: true }],
+    () => false,
+    () => {}
+  )
+  assert.equal(closed, undefined)
+  assert.equal(requests.length, 3)
+})
+test("lazy totals include inherited files and exclude exceptions across pages and file filters", () => {
+  const jsx = {
+    react: require("react"),
+    "react/jsx-runtime": require("react/jsx-runtime")
+  }
+  const { TreeModel, LazyPicker } = load(
+    "components/LazyPicker",
+    {
+      ...jsx,
+      "~util/download-options": load("util/download-options"),
+      "./FileSelectionStats": load(
+        "components/FileSelectionStats",
+        jsx,
+        {},
+        ".tsx"
+      )
+    },
+    {},
+    ".tsx"
+  )
+  const labels = require("../locales/zh/messages.json")
+  const render = (finished = false, model = tree) =>
+    require("react-dom/server").renderToStaticMarkup(
+      jsx.react.createElement(LazyPicker, {
+        tree: model,
+        finished,
+        header: (selectAll) =>
+          jsx.react.createElement("header", null, selectAll),
+        t: (key) => labels["anchor_" + key].message,
+        Icon: () => null,
+        formatSize: (bytes) => bytes + " B"
+      })
+    )
+  const file = (key, name, size) => ({ key, name, size, dir: false })
+  const tree = new TreeModel({
+    key: "root",
+    items: [{ key: "dir", name: "Assets", dir: true }, file("a", "a.mp3", 50)],
+    hasMore: false
+  })
+  const directories = new TreeModel({
+    key: "root",
+    name: "gopeed",
+    items: [{ key: "dir", name: ".github", dir: true }],
+    hasMore: true
+  })
+  const empty = render(false, directories)
+  assert.match(empty, /<header>.*aria-label="全选".*<\/header>/)
+  const noStats = (html) =>
+    assert.doesNotMatch(html, /class="summary"|未知大小|total-size|已选|…|≥/)
+  assert.doesNotMatch(empty, /repo-heading|gopeed/)
+  noStats(empty)
+  assert.match(empty, /class="primary" disabled=""/)
+  directories.toggle(directories.root)
+  const all = render(false, directories)
+  noStats(all)
+  assert.doesNotMatch(all, /class="primary" disabled=""/)
+  directories.toggle(directories.root)
+  directories.append({
+    key: "dir",
+    items: [
+      { key: "sub", name: "workflows", dir: true },
+      file("1", "CODEOWNERS", 10),
+      file("2", "FUNDING.yml", 20),
+      file("3", "ISSUE_TEMPLATE.md", 30),
+      file("4", "release-drafter.yml", 40)
+    ],
+    hasMore: false
+  })
+  directories.toggle(directories.nodes.get("dir"))
+  const partial = render(false, directories)
+  assert.match(partial, /已选 <b>4<\/b><\/span>/)
+  assert.match(partial, /class="total-size">100 B</)
+  directories.append({
+    key: "sub",
+    items: [file("5", "build.yml", 50)],
+    hasMore: true
+  })
+  const next = render(false, directories)
+  assert.match(next, /已选 <b>5<\/b><\/span>/)
+  assert.match(next, /class="total-size">150 B</)
+  directories.append({
+    key: "sub",
+    items: [file("6", "test.yml", 60)],
+    hasMore: false
+  })
+  assert.match(render(false, directories), /已选 <b>6<\/b><\/span>/)
+  directories.append({
+    key: "root",
+    items: [file("7", "README.md")],
+    hasMore: false
+  })
+  const complete = render(false, directories)
+  assert.match(complete, /已选 <b>6<\/b> \/ 7</)
+  assert.match(complete, /class="total-size">210 B</)
+  directories.toggle(directories.nodes.get("7"))
+  const unknownSize = render(false, directories)
+  assert.match(unknownSize, /已选 <b>7<\/b> \/ 7</)
+  assert.doesNotMatch(unknownSize, /class="total-size"/)
+
+  tree.toggle(tree.nodes.get("dir"))
+  noStats(render())
+  assert.equal(tree.stats().selectedUnread, true)
+  assert.equal(tree.stats().count, 0)
+  tree.append({
+    key: "dir",
+    items: [file("b", "b.PNG", 10), file("c", "c.mp4", 30)],
+    hasMore: true
+  })
+  const verify = (count, total, size, pending) => {
+    const summary = tree.stats()
+    assert.deepEqual(
+      [summary.count, summary.total, summary.size, summary.selectedUnread],
+      [count, total, size, pending]
+    )
+  }
+  verify(2, 3, 40, true)
+  assert.match(render(), /已选 <b>2<\/b><\/span>/)
+  assert.match(render(), /class="total-size">40 B</)
+  tree.finalSelection = { count: 12, size: 740, unknown: false }
+  assert.match(render(true), /已选 <b>12<\/b><\/span>/)
+  assert.match(render(true), /class="total-size">740 B</)
+  tree.toggle(tree.nodes.get("c"))
+  verify(1, 3, 10, true)
+  assert.match(render(), /已选 <b>1<\/b><\/span>/)
+  assert.match(render(), /class="total-size">10 B</)
+  tree.filter("image")
+  verify(1, 3, 10, false)
+  assert.match(render(), /已选 <b>1<\/b><\/span>/)
+  assert.match(render(), /class="total-size">10 B</)
+  tree.append({ key: "dir", items: [file("d", "d.jpg", 40)], hasMore: false })
+  verify(1, 4, 10, false)
+  assert.equal(tree.filters.size, 0)
+  assert.match(render(), /已选 <b>1<\/b> \/ 4</)
+  tree.filter("image")
+  verify(2, 4, 50, false)
+  tree.filter("audio")
+  verify(3, 4, 100, false)
+  tree.toggle(tree.root)
+  verify(4, 4, 130, false)
+  assert.equal(tree.filters.size, 0)
+  tree.toggle(tree.nodes.get("b"))
+  verify(3, 4, 120, false)
+  assert.match(render(), /已选 <b>3<\/b> \/ 4/)
+  assert.match(render(), /class="total-size">120 B</)
+  assert.equal(tree.stats().unread, false)
+  tree.toggle(tree.nodes.get("c"))
+  tree.toggle(tree.nodes.get("d"))
+  verify(1, 4, 50, false)
+  tree.toggle(tree.nodes.get("dir"))
+  verify(4, 4, 130, false)
+  tree.toggle(tree.root)
+  verify(0, 4, 0, false)
+  for (const key of ["b", "c", "d"]) tree.toggle(tree.nodes.get(key))
+  verify(3, 4, 80, false)
+  tree.toggle(tree.nodes.get("dir"))
+  verify(0, 4, 0, false)
+  noStats(render())
+})
+
+test("initialLevel opens first pages in order and stops on collapsed ancestors", () => {
+  const { TreeModel } = load(
+    "components/LazyPicker",
+    { "~util/download-options": load("util/download-options") },
+    {},
+    ".tsx"
+  )
+  const folder = (key) => ({ key, name: key, dir: true })
+  for (const initialLevel of [1, 2, 3]) {
+    const model = new TreeModel({
+      key: "root",
+      initialLevel,
+      items: [folder("a"), folder("b")],
+      hasMore: true
+    })
+    const reads = []
+    let node
+    while ((node = model.nextInitial())) {
+      reads.push(node.key)
+      node.open = true
+      node.busy = true
+      assert.equal(model.nextInitial(), undefined)
+      model.append({
+        key: node.key,
+        items: node.key === "a" ? [folder("c")] : [],
+        hasMore: true
+      })
+      if (node.key === "a") {
+        node.open = false
+        assert.equal(model.nextInitial()?.key, "b")
+      }
+      if (node.key === "b") {
+        assert.equal(model.nextInitial(), undefined)
+        model.nodes.get("a").open = true
+      }
+    }
+    assert.deepEqual(reads, [[], ["a", "b"], ["a", "b", "c"]][initialLevel - 1])
+    model.append({ key: "root", items: [folder("late")], hasMore: false })
+    assert.equal(model.nextInitial(), undefined)
+  }
+})
+
+test("lazy options keep preview indexes, file overrides and raw requests in the worker", async () => {
+  const { PickerTree } = load("background/lazy", {
+    "~util/download-options": load("util/download-options")
+  })
+  const field = (value) => ({
+    type: "boolean",
+    name: "images",
+    title: "Images",
+    value
+  })
+  const calls = []
+  const api = {
+    async updateResolveOptions(input) {
+      calls.push(input)
+      return {
+        files: input.files.map(({ index, overrides }) => {
+          const images = overrides.images ?? input.batch.images
+          return {
+            index,
+            name: images ? "a.pdf" : "a.text.pdf",
+            size: images ? 100 : 50,
+            options: [field(images)]
+          }
+        })
+      }
+    }
+  }
+  const tree = new PickerTree({ api }, "preview", undefined, [field(true)])
+  await tree.update({ batch: { images: false }, files: [] })
+  const {
+    items: [row]
+  } = tree.add("root", {
+    items: [
+      {
+        name: "a.pdf",
+        path: "docs",
+        index: 42,
+        req: { url: "https://example.org/raw" },
+        options: [field(true)]
+      }
+    ]
+  })
+  const selection = {
+    batch: { images: false },
+    files: [{ index: 42, overrides: {} }]
+  }
+  const [edit] = await tree.update(selection)
+  assert.equal(edit.name, "a.text.pdf")
+  assert.equal(calls[1].previewId, "preview")
+  assert.doesNotMatch(JSON.stringify([row, edit]), /example.org/)
+  const collect = () =>
+    tree.collect(
+      [{ key: row.key, selected: true }],
+      () => true,
+      () => {}
+    )
+  const changed = await collect()
+  assert.equal(changed.reqs[0].req.extension.options.images, false)
+  assert.equal(changed.reqs[0].opts.path, "docs")
+  assert.equal(changed.reqs[0].opts.name, "a.text.pdf")
+  assert.equal(changed.group, false)
+  selection.files[0].overrides.images = true
+  await tree.update(selection)
+  assert.equal((await collect()).reqs[0].req.extension.options.images, true)
+  await assert.rejects(
+    tree.update({
+      batch: { images: false },
+      files: [{ index: 0, overrides: {} }]
+    }),
+    /Invalid preview index/
+  )
+})
+
+test("a single complete lazy file follows ordinary grouping rules", async () => {
+  const { PickerTree } = load("background/lazy", {
+    "~util/download-options": load("util/download-options")
+  })
+  const tree = new PickerTree({ api: {} }, "preview", "repo")
+  const page = tree.add("root", {
+    items: [
+      { name: "README.md", index: 0, req: { url: "https://example.org/raw" } }
+    ]
+  })
+  const batch = await tree.collect(
+    [{ key: page.items[0].key, selected: true }],
+    () => true,
+    () => {}
+  )
+  assert.equal(batch.group, false)
+  assert.equal(batch.reqs[0].opts.name, "README.md")
 })

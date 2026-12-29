@@ -85,9 +85,7 @@ function fixture() {
   }
   const native = load("background/native")
   const { onReply } = load("util/port-reply")
-  modules["~util/gopeed-sdk"] = load(
-    "node_modules/@gopeed/sdk-source/packages/gopeed-rest/src/index"
-  )
+  modules["~util/gopeed-sdk"] = require("@gopeed/rest")
   const { getGopeedClient } = load("util/gopeed-client")
   const connect = load("background/gopeed-api").registerGopeedApi(
     async () => settings

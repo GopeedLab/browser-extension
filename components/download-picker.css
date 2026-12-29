@@ -11,7 +11,7 @@ dialog {
   color-scheme: light;
   --paper: #fff;
   --ink: #191c1d;
-  --muted: #656a6d;
+  --muted: #5f6368;
   --subtle: #f6f8f7;
   --input: #f1f3f2;
   --hover: #e9eeeb;
@@ -138,6 +138,10 @@ button:disabled {
   stroke-linecap: round;
   stroke-linejoin: round;
   fill: none;
+}
+.icon.folder,
+.icon.file {
+  color: var(--muted);
 }
 header,
 footer {
@@ -310,7 +314,6 @@ button.close {
   display: grid;
   place-items: center;
   width: 22px;
-  color: var(--muted);
 }
 .file-icon .icon {
   width: 18px;
@@ -609,6 +612,10 @@ footer {
   margin-inline-end: auto;
   white-space: nowrap;
 }
+.summary .total-size::before {
+  content: "·";
+  margin-inline-end: 8px;
+}
 .summary b {
   color: var(--ink);
   font-weight: 600;
@@ -670,7 +677,7 @@ header .notice {
   max-height: min(22dvh, 108px);
   box-shadow: 0 2px 10px #0001;
 }
-header:has(.notice) :is(h2, .provider) {
+header:has(.notice) :is(h2, .provider, .repo-select-all) {
   opacity: 0;
   pointer-events: none;
 }
@@ -930,4 +937,126 @@ dialog.floating .notice {
 }
 dialog.floating .status {
   width: auto;
+}
+
+.repo-container {
+  border: 1px solid var(--control);
+  border-radius: 12px;
+  overflow: hidden;
+  min-height: 0;
+  margin-inline: var(--pad);
+  display: flex;
+  flex-direction: column;
+}
+.repo-select-all {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.repo-select-all + button.close {
+  margin-inline-start: 0;
+}
+.repo-row {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 16px;
+  width: 100%;
+}
+.repo-entry span,
+.repo-error {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: start;
+}
+.repo-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  max-height: min(49dvh, 348px);
+}
+.repo-row:hover,
+.repo-row:focus-within {
+  background: var(--subtle);
+}
+.repo-row button.repo-entry {
+  flex: 1;
+  justify-content: start;
+  height: 100%;
+  min-width: 0;
+  background: transparent;
+  font-weight: 400;
+}
+.repo-entry[aria-expanded="false"] .down {
+  transform: rotate(-90deg);
+}
+.repo-entry .down {
+  width: 13px;
+  color: var(--muted);
+}
+.repo-more {
+  color: var(--focus);
+  padding: 5px 8px;
+  margin-inline-start: 20px;
+  font-size: 13px;
+}
+.repo-error {
+  color: var(--bad);
+}
+dialog:has(.repo-container) {
+  width: min(680px, calc(100vw - 24px));
+}
+dialog:has(.repo-container) .summary {
+  white-space: normal;
+}
+.repo-filters {
+  display: flex;
+  border: 1px solid var(--control);
+  border-radius: 7px;
+  overflow: hidden;
+  flex: none;
+}
+.repo-filters button {
+  min-width: 0;
+  width: 38px;
+  padding: 0;
+  height: 28px;
+  border-radius: 0;
+  color: var(--muted);
+}
+.repo-filters button + button {
+  border-inline-start: 1px solid var(--control);
+}
+.repo-filters button[aria-pressed="true"] {
+  color: var(--focus);
+  background: color-mix(in srgb, var(--check) 18%, var(--paper));
+}
+.repo-filters button:focus-visible {
+  outline-offset: -2px;
+}
+.repo-footer .repo-filters + .cancel {
+  margin-inline-start: auto;
+}
+.repo-footer .summary {
+  gap: 4px 8px;
+}
+.repo-footer .summary span {
+  white-space: nowrap;
+}
+@media (max-width: 620px) {
+  .repo-footer {
+    flex-wrap: wrap;
+  }
+  .repo-footer .summary {
+    flex: 1 1 calc(100% - 140px);
+    margin-inline-end: 0;
+    justify-content: flex-end;
+  }
 }

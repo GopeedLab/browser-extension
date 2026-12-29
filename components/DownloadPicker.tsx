@@ -22,6 +22,9 @@ import {
 } from "~util/download-options"
 import { onReply } from "~util/port-reply"
 
+import { FileSelectionStats } from "./FileSelectionStats"
+import { LazyPicker, TreeModel } from "./LazyPicker"
+
 export interface Catalog {
   scope: string
   mounts: Mount[]
@@ -550,6 +553,7 @@ function Options({
 
 function Folder({
   name,
+  initiallyOpen,
   checked,
   total,
   change,
@@ -566,10 +570,11 @@ function Folder({
   change: (enabled: boolean) => void
   t: Translate
   root?: boolean
+  initiallyOpen: boolean
   children: ReactNode
   actions?: ReactNode
 }) {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(initiallyOpen)
   function toggle() {
     setOpen(!open)
   }
@@ -826,6 +831,11 @@ export function FilePicker({
         t={t}
         name={group.name || t("files")}
         root={root}
+        initiallyOpen={
+          root ||
+          !preview.initialLevel ||
+          group.path.split("/").length < preview.initialLevel
+        }
         total={group.indexes.length}
         checked={group.indexes.filter((i) => selection[i]).length}
         change={(checked) => {
@@ -881,14 +891,12 @@ export function FilePicker({
           <span className="summary">{formatSize(totalSize)}</span>
         )}
         {!compact && multiple && (
-          <div className="summary" aria-live="polite">
-            <span>
-              {t("selected")} <b>{chosen.length}</b> / {files.length}
-            </span>
-            {totalSize > 0 && (
-              <span className="total-size">{formatSize(totalSize)}</span>
-            )}
-          </div>
+          <FileSelectionStats
+            label={t("selected")}
+            count={chosen.length}
+            total={files.length}
+            size={totalSize > 0 ? formatSize(totalSize) : undefined}
+          />
         )}
         <button className="cancel" disabled={creating} onClick={close}>
           {t(finished ? "close" : "cancel")}
@@ -1003,13 +1011,20 @@ export function openPicker(
     20000
   )
   let preview: Preview | undefined
+  let lazy: TreeModel | undefined
+  function stopPositioning() {
+    observer.disconnect()
+    document.removeEventListener("pointerdown", outside, true)
+    dialog.style.left = ""
+    dialog.style.top = ""
+    compact = false
+  }
   function close() {
     if (closed) return
     closed = true
     clearTimeout(delay)
-    observer.disconnect()
+    stopPositioning()
     button.removeAttribute("data-active")
-    document.removeEventListener("pointerdown", outside, true)
     button.removeAttribute("aria-busy")
     system.removeEventListener("change", applyTheme)
     clearInterval(keepAlive)
@@ -1031,6 +1046,15 @@ export function openPicker(
     finished = true
     clearTimeout(delay)
     button.removeAttribute("aria-busy")
+    if (success && !floating) {
+      // Release modal focus and the backdrop before showing the same notice as direct downloads.
+      dialog.close()
+      stopPositioning()
+      dialog.removeAttribute("aria-labelledby")
+      floating = true
+      preview = undefined
+      lazy = undefined
+    }
     if (floating) display()
     clearInterval(keepAlive)
     render(message, success, canShow)
@@ -1042,11 +1066,8 @@ export function openPicker(
     // Keep initial resolve errors visible when there is no file tree to return to.
     if (floating && message) {
       noticeTimer = window.setTimeout(close, 5000)
-    } else if (preview && message) {
-      noticeTimer = window.setTimeout(() => {
-        render()
-        if (canShow) port.disconnect()
-      }, 5000)
+    } else if (preview && message && !finished) {
+      noticeTimer = window.setTimeout(() => render(), 5000)
     }
     const notice = message && (
       <div className="notice" role={success ? "status" : "alert"}>
@@ -1056,6 +1077,7 @@ export function openPicker(
           <button
             type="button"
             onClick={(event) => {
+              if (!event.isTrusted) return
               event.currentTarget.disabled = true
               port.postMessage({ action: "showTasks" })
             }}>
@@ -1075,22 +1097,64 @@ export function openPicker(
       )
       return
     }
+    const header = (selectAll?: ReactNode) => (
+      <header>
+        {preview && notice}
+        <h2 id="picker-title">
+          {compact ? t("download") : t(preview?.name ? "files" : "title")}
+        </h2>
+        <span className="provider" title={mount.title}>
+          {mount.title}
+        </span>
+        {selectAll}
+        <button className="close" aria-label={t("close")} onClick={close}>
+          <Icon name="close" />
+        </button>
+      </header>
+    )
     root.render(
       <>
-        <header>
-          {preview && notice}
-          <h2 id="picker-title">
-            {compact ? t("download") : t(preview?.name ? "files" : "title")}
-          </h2>
-          <span className="provider" title={mount.title}>
-            {mount.title}
-          </span>
-          <button className="close" aria-label={t("close")} onClick={close}>
-            <Icon name="close" />
-          </button>
-        </header>
+        {!lazy && header()}
         {!preview && notice}
-        {preview ? (
+        {lazy ? (
+          <LazyPicker
+            tree={lazy}
+            refreshOptions={async (selection) => {
+              const rows = await refresh(selection)
+              if (!Array.isArray(rows)) throw new Error("Invalid lazy preview")
+              return rows
+            }}
+            renderOptions={(options, change, locked, batch) => {
+              const fields = evaluate(
+                { name: "", size: 0, options },
+                [],
+                {},
+                {}
+              ).states.map((state) => ({
+                state,
+                change: (value: Value) => change(state.field.name, value),
+                count: batch ? () => "" : undefined
+              }))
+              return <Options fields={fields} locked={locked} t={t} />
+            }}
+            header={header}
+            t={t}
+            Icon={Icon}
+            formatSize={formatSize}
+            close={close}
+            busy={submitting && !finished}
+            finished={finished}
+            load={(key) => port.postMessage({ action: "page", key })}
+            submit={(rules) => {
+              if (submitting || finished) return
+              submitting = true
+              lazy.progress = 0
+              lazy.finalSelection = undefined
+              render()
+              port.postMessage({ action: "downloadTree", rules })
+            }}
+          />
+        ) : preview ? (
           <FilePicker
             compact={compact}
             creating={submitting && !finished}
@@ -1114,16 +1178,16 @@ export function openPicker(
   }
   onReply(port, (reply) => {
     if (reply.shown !== undefined) {
-      if (!reply.shown) render(t("openFailed"))
-      else if (floating) close()
+      if (reply.shown) return close()
       port.disconnect()
-      return
+      return render(t("openFailed"))
     }
     if (reply.theme) {
       theme = reply.theme
       applyTheme()
       return
     }
+    if (finished || closed) return
     if (reply.replacement) {
       if (reply.revision === revision) receive(reply)
       return
@@ -1134,6 +1198,19 @@ export function openPicker(
     }
     if (reply.creating) {
       submitting = true
+      return render()
+    }
+    if (reply.lazy) {
+      lazy = new TreeModel(reply.lazy)
+      reply.preview = { name: reply.lazy.name, files: [] }
+    }
+    if (lazy && reply.page) {
+      lazy.append(reply.page)
+      return render()
+    }
+    if (lazy && reply.progress !== undefined) {
+      lazy.progress = reply.progress
+      if (reply.finalSelection) lazy.finalSelection = reply.finalSelection
       return render()
     }
     if (reply.preview) {
@@ -1157,7 +1234,11 @@ export function openPicker(
     if (reply.created !== reply.requested) return finish(t("partial"))
     finish(
       t("created") +
-        (floating && reply.created > 1 ? " · " + reply.created : ""),
+        (lazy
+          ? " · " + reply.created + " 个文件"
+          : floating && reply.created > 1
+          ? " · " + reply.created
+          : ""),
       true,
       reply.canShow
     )
@@ -1170,7 +1251,10 @@ export function openPicker(
     e.preventDefault()
     close()
   })
-  dialog.addEventListener("close", close)
+  dialog.addEventListener("close", () => {
+    // close() queues this event. The dialog may already be open again as a notice.
+    if (!dialog.open) close()
+  })
   const delay = floating ? window.setTimeout(display, 1000) : undefined
   render()
   if (!floating) display()

@@ -30,6 +30,7 @@ export interface PreviewFile {
 }
 
 export interface Preview {
+  initialLevel?: number
   dynamic?: boolean
   name: string
   files: PreviewFile[]

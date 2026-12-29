@@ -17,9 +17,12 @@ importers:
       '@emotion/styled':
         specifier: 11.11.0
         version: 11.11.0(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react@18.2.0)
-      '@gopeed/sdk-source':
-        specifier: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/c2fa303fa231e85fb3d47968626c8ca59595badf
-        version: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/c2fa303fa231e85fb3d47968626c8ca59595badf
+      '@gopeed/rest':
+        specifier: 2.0.0
+        version: 2.0.0
+      '@gopeed/types':
+        specifier: 2.0.0
+        version: 2.0.0
       '@mui/icons-material':
         specifier: ^5.15.10
         version: 5.15.10(@mui/material@5.15.10(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@emotion/styled@11.11.0(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react-dom@18.2.0(react@18.2.0))(react@18.2.0))(@types/react@18.2.37)(react@18.2.0)
@@ -58,7 +61,7 @@ importers:
         version: 7.50.1(react@18.2.0)
       react-hook-form-mui:
         specifier: 7.0.0-beta.0
-        version: 7.0.0-beta.0(kzo24vccbd5dtjqsv5ipprkwqe)
+        version: 7.0.0-beta.0(07e40a1cb5e3441a37a172eae9d3cf9c)
     devDependencies:
       '@babel/core':
         specifier: 7.23.3
@@ -397,9 +400,11 @@ packages:
   '@floating-ui/utils@0.2.1':
     resolution: {integrity: sha512-9TANp6GPoMtYzQdt54kfAyMmz1+osLlXdg2ENroU7zzrtflTLrrC/lgrIfaSe+Wu0b89GKccT7vxXA0MoAIO+Q==}
 
-  '@gopeed/sdk-source@https://api.github.com/repos/GopeedLab/gopeed-js/tarball/c2fa303fa231e85fb3d47968626c8ca59595badf':
-    resolution: {tarball: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/c2fa303fa231e85fb3d47968626c8ca59595badf}
-    version: 2.0.0
+  '@gopeed/rest@2.0.0':
+    resolution: {integrity: sha512-Q+1ZEpfY09wYy43NuGW1jxGylJRlzsVq65UZYEZurPMfcx4iVqCEcI/buBqZziFCHajIobXWtRAwl5KUhWNIUg==}
+
+  '@gopeed/types@2.0.0':
+    resolution: {integrity: sha512-qGjlaUzxMTL4NRWS7R+RS30Q3M2B2MbaZer57zHuSqCzdjMXGKd0LuDj11peHyicislcOi6OZnUAidHK0OIp9w==}
 
   '@ianvs/prettier-plugin-sort-imports@4.1.1':
     resolution: {integrity: sha512-kJhXq63ngpTQ2dxgf5GasbPJWsJA3LgoOdd7WGhpUSzLgLgI4IsIzYkbJf9kmpOHe7Vdm/o3PcRA3jmizXUuAQ==}
@@ -3625,7 +3630,11 @@ snapshots:
 
   '@floating-ui/utils@0.2.1': {}
 
-  '@gopeed/sdk-source@https://api.github.com/repos/GopeedLab/gopeed-js/tarball/c2fa303fa231e85fb3d47968626c8ca59595badf': {}
+  '@gopeed/rest@2.0.0':
+    dependencies:
+      '@gopeed/types': 2.0.0
+
+  '@gopeed/types@2.0.0': {}
 
   '@ianvs/prettier-plugin-sort-imports@4.1.1(@vue/compiler-sfc@3.3.4)(prettier@3.0.3)':
     dependencies:
@@ -6487,7 +6496,7 @@ snapshots:
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
 
-  react-hook-form-mui@7.0.0-beta.0(kzo24vccbd5dtjqsv5ipprkwqe):
+  react-hook-form-mui@7.0.0-beta.0(07e40a1cb5e3441a37a172eae9d3cf9c):
     dependencies:
       '@mui/material': 5.15.10(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@emotion/styled@11.11.0(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       react: 18.2.0
