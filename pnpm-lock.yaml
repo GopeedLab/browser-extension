@@ -17,9 +17,12 @@ importers:
       '@emotion/styled':
         specifier: 11.11.0
         version: 11.11.0(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react@18.2.0)
-      '@gopeed/sdk-source':
-        specifier: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/854fd7d72d36cc5a3e1a47484e966adca2f9d0dd
-        version: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/854fd7d72d36cc5a3e1a47484e966adca2f9d0dd
+      '@gopeed/rest':
+        specifier: 2.0.0
+        version: 2.0.0
+      '@gopeed/types':
+        specifier: 2.0.0
+        version: 2.0.0
       '@mui/icons-material':
         specifier: ^5.15.10
         version: 5.15.10(@mui/material@5.15.10(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@emotion/styled@11.11.0(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react-dom@18.2.0(react@18.2.0))(react@18.2.0))(@types/react@18.2.37)(react@18.2.0)
@@ -397,9 +400,11 @@ packages:
   '@floating-ui/utils@0.2.1':
     resolution: {integrity: sha512-9TANp6GPoMtYzQdt54kfAyMmz1+osLlXdg2ENroU7zzrtflTLrrC/lgrIfaSe+Wu0b89GKccT7vxXA0MoAIO+Q==}
 
-  '@gopeed/sdk-source@https://api.github.com/repos/GopeedLab/gopeed-js/tarball/854fd7d72d36cc5a3e1a47484e966adca2f9d0dd':
-    resolution: {integrity: sha512-R21rOHSZstpsWvWQr0Z3WIQERcgbs7pmJ8zAUu7jhtOo2LeZTH7JJXdzSW5o2MLfO8M7/BKuPSSUetCpFpaEHA==, tarball: https://api.github.com/repos/GopeedLab/gopeed-js/tarball/854fd7d72d36cc5a3e1a47484e966adca2f9d0dd}
-    version: 1.8.0
+  '@gopeed/rest@2.0.0':
+    resolution: {integrity: sha512-Q+1ZEpfY09wYy43NuGW1jxGylJRlzsVq65UZYEZurPMfcx4iVqCEcI/buBqZziFCHajIobXWtRAwl5KUhWNIUg==}
+
+  '@gopeed/types@2.0.0':
+    resolution: {integrity: sha512-qGjlaUzxMTL4NRWS7R+RS30Q3M2B2MbaZer57zHuSqCzdjMXGKd0LuDj11peHyicislcOi6OZnUAidHK0OIp9w==}
 
   '@ianvs/prettier-plugin-sort-imports@4.1.1':
     resolution: {integrity: sha512-kJhXq63ngpTQ2dxgf5GasbPJWsJA3LgoOdd7WGhpUSzLgLgI4IsIzYkbJf9kmpOHe7Vdm/o3PcRA3jmizXUuAQ==}
@@ -3625,7 +3630,11 @@ snapshots:
 
   '@floating-ui/utils@0.2.1': {}
 
-  '@gopeed/sdk-source@https://api.github.com/repos/GopeedLab/gopeed-js/tarball/854fd7d72d36cc5a3e1a47484e966adca2f9d0dd': {}
+  '@gopeed/rest@2.0.0':
+    dependencies:
+      '@gopeed/types': 2.0.0
+
+  '@gopeed/types@2.0.0': {}
 
   '@ianvs/prettier-plugin-sort-imports@4.1.1(@vue/compiler-sfc@3.3.4)(prettier@3.0.3)':
     dependencies:

@@ -84,9 +84,7 @@ function fixture() {
     return exports
   }
   const native = load("background/native")
-  modules["~util/gopeed-sdk"] = load(
-    "node_modules/@gopeed/sdk-source/packages/gopeed-rest/src/index"
-  )
+  modules["~util/gopeed-sdk"] = require("@gopeed/rest")
   const { getGopeedClient } = load("util/gopeed-client")
   load("background/gopeed-api").registerGopeedApi(async () => settings)
   const bridge = (command, url = runtime.getURL("popup.html")) =>
