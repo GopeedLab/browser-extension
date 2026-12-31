@@ -121,10 +121,14 @@ void nativeConnection().catch(() => {})
 const isFirefox = process.env.PLASMO_BROWSER === "firefox"
 const storage = new Storage()
 
-let settingsCache = defaultSettings
+let settingsCache: Settings | undefined
 let isRunningCache = false
 const t = (key: string, substitutions?: string | string[]) =>
-  getMessage(settingsCache.language, key, substitutions)
+  getMessage(
+    settingsCache?.language ?? defaultSettings.language,
+    key,
+    substitutions
+  )
 
 async function refreshSettings(): Promise<Settings> {
   const storedSettings = await storage.get<Settings>(STORAGE_SETTINGS)
@@ -141,7 +145,7 @@ const updatePickerTheme = registerAnchors(
 
 storage.watch({
   [STORAGE_SETTINGS]: (settingsChange) => {
-    const previousLanguage = settingsCache.language
+    const previousLanguage = settingsCache?.language ?? defaultSettings.language
     const previousTheme = settingsChange?.oldValue?.theme ?? defaultSettings.theme
     settingsCache = getMergedSettings(settingsChange?.newValue)
     if (previousTheme !== settingsCache.theme) {
@@ -178,6 +182,11 @@ async function refreshIsRunning(): Promise<boolean> {
   return isRunningCache
 }
 
+// A download can wake the worker before the user's confirmation preference is read.
+const initialSettings = refreshSettings().catch((error) => {
+  console.warn("Failed to load download settings", error)
+})
+
 // Try to avoid the issue of the extension inactive after the browser is restarted.
 // https://stackoverflow.com/a/76344225/8129004
 chrome.runtime.onStartup &&
@@ -189,7 +198,7 @@ chrome.runtime.onStartup &&
     await refreshSettings()
     await refreshIsRunning()
   }, 3000)
-  await refreshSettings()
+  await initialSettings
   await refreshIsRunning()
 
   // Initialize context menus
@@ -334,11 +343,10 @@ async function handleBrowserDownload(
   const handoffFinished = new Promise<boolean>((resolve) => {
     finishHandoff = resolve
   })
-  const settings = settingsCache
   let handoffTimer: ReturnType<typeof setTimeout> | undefined
   const handoffController =
-    suggest && !settings.remote.enabled ? new AbortController() : undefined
-  // Include native host queue time in Chrome's filename-selection deadline.
+    suggest && !settingsCache?.remote.enabled ? new AbortController() : undefined
+  // Include settings and native host queue time in Chrome's filename-selection deadline.
   const handoffTimeout = handoffController
     ? new Promise<boolean>((resolve) => {
         handoffTimer = setTimeout(() => {
@@ -351,6 +359,13 @@ async function handleBrowserDownload(
     if (item.byExtensionId === chrome.runtime.id) {
       return
     }
+    if (!settingsCache) {
+      await (handoffTimeout
+        ? Promise.race([initialSettings, handoffTimeout])
+        : initialSettings)
+    }
+    const settings = settingsCache
+    if (!settings || handoffController?.signal.aborted) return
     const info: DownloadInfo = {
       url: item.finalUrl || item.url,
       filename: item.filename,
@@ -477,35 +492,41 @@ if (isFirefox) {
           incognito || (!!cookieStoreId && cookieStoreId !== "firefox-default")
       }
       downloadEventSkipMap.set(res.url, true)
-      if (!downloadFilter(info, settingsCache)) {
-        return
-      }
-
-      const settings = settingsCache
-      const handler = downloadHandler(info, settings)
-      if (!handler) {
-        return
-      }
-
-      if (!settings.remote.enabled) {
-        // Firefox can decide at the response, before creating a download or save dialog.
-        let finish: (success: boolean) => void
-        const finished = new Promise<boolean>((resolve) => {
-          finish = resolve
-        })
-        return handler(undefined, finished).then((success: boolean) => {
-          finish(success)
-          return { cancel: success }
-        })
-      }
-
-      handler()
-
-      return { cancel: true }
+      return settingsCache
+        ? handleFirefoxDownload(info)
+        : initialSettings.then(() => handleFirefoxDownload(info))
     },
     { urls: ["<all_urls>"], types: ["main_frame", "sub_frame"] },
     ["blocking", "responseHeaders"]
   )
+}
+
+function handleFirefoxDownload(info: DownloadInfo) {
+  const settings = settingsCache
+  if (!settings || !downloadFilter(info, settings)) {
+    return
+  }
+
+  const handler = downloadHandler(info, settings)
+  if (!handler) {
+    return
+  }
+
+  if (!settings.remote.enabled) {
+    // Firefox can decide at the response, before creating a download or save dialog.
+    let finish: (success: boolean) => void
+    const finished = new Promise<boolean>((resolve) => {
+      finish = resolve
+    })
+    return handler(undefined, finished).then((success: boolean) => {
+      finish(success)
+      return { cancel: success }
+    })
+  }
+
+  handler()
+
+  return { cancel: true }
 }
 
 function handleRemoteDownload(

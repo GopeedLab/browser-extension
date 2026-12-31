@@ -36,7 +36,7 @@ export const defaultSettings: Settings = {
   siteEnhancements: true,
   autoWakeup: true,
   ctrlDisableCapture: true,
-  confirmBeforeDownload: true,
+  confirmBeforeDownload: false,
   notifyOnNativeSuccess: false,
   excludeDomains: {
     enabled: false,
