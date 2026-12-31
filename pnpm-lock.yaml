@@ -18,11 +18,11 @@ importers:
         specifier: 11.11.0
         version: 11.11.0(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react@18.2.0)
       '@gopeed/rest':
-        specifier: 2.0.0
-        version: 2.0.0
+        specifier: 2.1.0
+        version: 2.1.0
       '@gopeed/types':
-        specifier: 2.0.0
-        version: 2.0.0
+        specifier: 2.1.0
+        version: 2.1.0
       '@mui/icons-material':
         specifier: ^5.15.10
         version: 5.15.10(@mui/material@5.15.10(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@emotion/styled@11.11.0(@emotion/react@11.11.1(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react@18.2.0))(@types/react@18.2.37)(react-dom@18.2.0(react@18.2.0))(react@18.2.0))(@types/react@18.2.37)(react@18.2.0)
@@ -400,11 +400,11 @@ packages:
   '@floating-ui/utils@0.2.1':
     resolution: {integrity: sha512-9TANp6GPoMtYzQdt54kfAyMmz1+osLlXdg2ENroU7zzrtflTLrrC/lgrIfaSe+Wu0b89GKccT7vxXA0MoAIO+Q==}
 
-  '@gopeed/rest@2.0.0':
-    resolution: {integrity: sha512-Q+1ZEpfY09wYy43NuGW1jxGylJRlzsVq65UZYEZurPMfcx4iVqCEcI/buBqZziFCHajIobXWtRAwl5KUhWNIUg==}
+  '@gopeed/rest@2.1.0':
+    resolution: {integrity: sha512-9XcqSLtwryEkbZ0Rz2oNLi5DYI1L+ISQTegpPFOI17x69vhEICZYKXurMRfjz74hD69tS5txxEBssYrtc+EIJQ==}
 
-  '@gopeed/types@2.0.0':
-    resolution: {integrity: sha512-qGjlaUzxMTL4NRWS7R+RS30Q3M2B2MbaZer57zHuSqCzdjMXGKd0LuDj11peHyicislcOi6OZnUAidHK0OIp9w==}
+  '@gopeed/types@2.1.0':
+    resolution: {integrity: sha512-VzzvOtLwWdILNhEi/92mdh8nK1ezLblZrl03L0NgcF4kQd9ZbA7cwmOPcaYTHDMUdm2HJ1/BHHZMyxl2hK5Q0Q==}
 
   '@ianvs/prettier-plugin-sort-imports@4.1.1':
     resolution: {integrity: sha512-kJhXq63ngpTQ2dxgf5GasbPJWsJA3LgoOdd7WGhpUSzLgLgI4IsIzYkbJf9kmpOHe7Vdm/o3PcRA3jmizXUuAQ==}
@@ -3630,11 +3630,11 @@ snapshots:
 
   '@floating-ui/utils@0.2.1': {}
 
-  '@gopeed/rest@2.0.0':
+  '@gopeed/rest@2.1.0':
     dependencies:
-      '@gopeed/types': 2.0.0
+      '@gopeed/types': 2.1.0
 
-  '@gopeed/types@2.0.0': {}
+  '@gopeed/types@2.1.0': {}
 
   '@ianvs/prettier-plugin-sort-imports@4.1.1(@vue/compiler-sfc@3.3.4)(prettier@3.0.3)':
     dependencies:
