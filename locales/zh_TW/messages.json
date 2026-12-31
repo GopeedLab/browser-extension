@@ -233,6 +233,33 @@
   "anchor_title": {
     "message": "選擇下載內容"
   },
+  "anchor_video": {
+    "message": "影片"
+  },
+  "anchor_audio": {
+    "message": "音訊"
+  },
+  "anchor_image": {
+    "message": "圖片"
+  },
+  "anchor_filterFiles": {
+    "message": "選擇檔案類型"
+  },
+  "anchor_loading": {
+    "message": "正在載入…"
+  },
+  "anchor_retryLoad": {
+    "message": "載入失敗，點選重試"
+  },
+  "anchor_loadMore": {
+    "message": "載入更多"
+  },
+  "anchor_collecting": {
+    "message": "正在整理檔案"
+  },
+  "anchor_noFiles": {
+    "message": "所選資料夾中沒有可下載的檔案"
+  },
   "anchor_emptyFolder": {
     "message": "空資料夾"
   },

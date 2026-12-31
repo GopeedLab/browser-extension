@@ -233,6 +233,33 @@
   "anchor_title": {
     "message": "Choose downloads"
   },
+  "anchor_video": {
+    "message": "Video"
+  },
+  "anchor_audio": {
+    "message": "Audio"
+  },
+  "anchor_image": {
+    "message": "Images"
+  },
+  "anchor_filterFiles": {
+    "message": "Filter by file type"
+  },
+  "anchor_loading": {
+    "message": "Loading…"
+  },
+  "anchor_retryLoad": {
+    "message": "Load failed. Retry"
+  },
+  "anchor_loadMore": {
+    "message": "Load more"
+  },
+  "anchor_collecting": {
+    "message": "Collecting files"
+  },
+  "anchor_noFiles": {
+    "message": "No downloadable files in the selected folders."
+  },
   "anchor_emptyFolder": {
     "message": "Empty folder"
   },

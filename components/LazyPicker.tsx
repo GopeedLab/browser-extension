@@ -13,17 +13,14 @@ import { FileSelectionStats } from "./FileSelectionStats"
 
 const categories = {
   video: {
-    label: "视频",
     exts: ["mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v"],
     path: "M3 4h18v16H3zM3 9h18M7 4l3 5m3-5 3 5"
   },
   audio: {
-    label: "音频",
     exts: ["mp3", "flac", "wav", "aac", "m4a", "ogg", "ape"],
     path: "M9 18V5l11-2v13M9 8l11-2M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"
   },
   image: {
-    label: "图片",
     exts: ["jpg", "jpeg", "png", "gif", "bmp", "webp", "svg"],
     path: "M3 3h18v18H3zM3 18l6-6 4 4 3-3 5 5M17 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0"
   }
@@ -138,7 +135,7 @@ export class TreeModel {
       key: page.key,
       levels: page.initialLevel ?? 1,
       dir: true,
-      name: page.name || "全部文件",
+      name: page.name ?? "",
       open: true,
       children: []
     }
@@ -304,7 +301,7 @@ export function LazyPicker({
     return (
       <input
         type="checkbox"
-        aria-label={i === tree.root ? t("all") : "选择 " + i.name}
+        aria-label={i === tree.root ? t("all") : i.name}
         checked={state === true}
         ref={(el) => {
           if (el) el.indeterminate = state === undefined
@@ -366,12 +363,12 @@ export function LazyPicker({
                         title={i.error}
                         onClick={() => request(i)}>
                         {i.busy
-                          ? "正在加载…"
+                          ? t("loading")
                           : i.error
-                          ? "加载失败，点击重试"
+                          ? t("retryLoad")
                           : i.more
-                          ? "加载更多"
-                          : "空目录"}
+                          ? t("loadMore")
+                          : t("emptyFolder")}
                       </button>
                       {i.error && (
                         <small className="repo-error">{i.error}</small>
@@ -404,9 +401,13 @@ export function LazyPicker({
         </div>
       </div>
       <footer className="repo-footer">
-        <div className="repo-filters" role="group" aria-label="选择文件类型">
+        <div
+          className="repo-filters"
+          role="group"
+          aria-label={t("filterFiles")}>
           {(Object.keys(categories) as Category[]).map((kind) => {
-            const { label, path } = categories[kind]
+            const { path } = categories[kind]
+            const label = t(kind)
             return (
               <button
                 key={kind}
@@ -430,7 +431,7 @@ export function LazyPicker({
         </div>
         {busy && !final ? (
           <span className="summary" role="status">
-            正在整理文件 · {tree.progress ?? 0}
+            {t("collecting")} · {tree.progress ?? 0}
           </span>
         ) : count > 0 ? (
           <FileSelectionStats
@@ -446,11 +447,12 @@ export function LazyPicker({
         {!finished && (
           <button
             className="primary"
+            aria-label={busy ? t("creating") : t("download")}
             disabled={!canSubmit || locked || nodes.some((i) => i.busy)}
             onClick={(e) => {
               if (e.isTrusted) submit(rules)
             }}>
-            {busy ? "正在处理…" : t("download")}
+            {busy ? <span className="spinner" /> : t("download")}
           </button>
         )}
       </footer>

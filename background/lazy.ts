@@ -5,6 +5,7 @@ import type {
   SelectedPage
 } from "@gopeed/types"
 
+import { getMessage, type Language } from "~i18n"
 import {
   evaluate,
   validateBatch,
@@ -46,7 +47,8 @@ export class PickerTree {
     private connection: Connection,
     private previewId: string,
     private name?: string,
-    private options?: Field[]
+    private options?: Field[],
+    private language: Language = "auto"
   ) {
     validateFields(options, true)
   }
@@ -134,7 +136,8 @@ export class PickerTree {
   }
   async load(key: string) {
     const folder = this.folders.get(key)
-    if (!folder || folder.done || folder.busy) throw Error("无法读取此目录")
+    if (!folder || folder.done || folder.busy)
+      throw new Error("Invalid preview folder")
     folder.busy = true
     try {
       const page = await this.connection.api.loadFiles({
@@ -158,7 +161,7 @@ export class PickerTree {
     const files: { index: number; selected: boolean }[] = []
     const chosen = new Map<number, FileEntry>()
     for (const { key, selected } of rules) {
-      if (typeof selected !== "boolean") throw Error("选择无效")
+      if (typeof selected !== "boolean") throw new Error("Invalid selection")
       if (key === "root") {
         root = selected
         continue
@@ -169,7 +172,7 @@ export class PickerTree {
         continue
       }
       const file = this.files.get(key)
-      if (!file) throw Error("文件已失效，请重新打开")
+      if (!file) throw new Error("Stale preview")
       files.push({ index: file.index, selected })
       if (selected) chosen.set(file.index, file)
     }
@@ -187,7 +190,8 @@ export class PickerTree {
         cursor = step.nextCursor
       } while (cursor)
     }
-    if (!chosen.size) throw Error("所选目录中没有可下载的文件")
+    if (!chosen.size)
+      throw new Error(getMessage(this.language, "anchor_noFiles"))
     return {
       group: !!this.name?.trim() && this.multiple,
       groupName: this.name,

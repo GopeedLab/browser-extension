@@ -424,11 +424,11 @@ export function registerAnchors(
         // The discovery cache may predate a permissions change.
         const target =
           message.target === undefined ? undefined : new URL(message.target)
-        const { getConnection, mounts, page, scope, remote } = await context(
-          port.sender,
-          message.page,
-          { picker: port, expectedScope: message.scope }
-        )
+        const { getConnection, mounts, page, scope, remote, language } =
+          await context(port.sender, message.page, {
+            picker: port,
+            expectedScope: message.scope
+          })
         const connection = await getConnection()
         const { identity, anchorId } = message
         const mount = mounts.find(
@@ -500,7 +500,7 @@ export function registerAnchors(
         if (res.lazyFiles) {
           if (!id || direct || res.files != null)
             throw new Error("Invalid lazy preview")
-          tree = new PickerTree(connection, id, res.name, res.options)
+          tree = new PickerTree(connection, id, res.name, res.options, language)
           pending = {
             request,
             res,
@@ -683,7 +683,7 @@ export function registerAnchors(
               (m) => m.identity === identity && m.anchor.id === anchorId
             )
           )
-            throw Error("扩展或 Gopeed 连接已改变，请重新打开")
+            throw new Error("Extension or Gopeed connection changed")
           if (!alive) return
           dispatching = true
           return await submitBatch(batch, current.remote)

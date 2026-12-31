@@ -1825,6 +1825,30 @@ test("lazy picker keeps raw requests in the worker and only walks selected folde
   assert.equal(closed, undefined)
   assert.equal(requests.length, 3)
 })
+test("an empty folder reports the picker language after resolving all pages", async () => {
+  const { PickerTree } = load("background/lazy", {
+    "~util/download-options": options,
+    "~i18n": {
+      getMessage: (lang, key) =>
+        require("../locales/" + lang + "/messages.json")[key].message
+    }
+  })
+  const api = {
+    loadSelection: async ({ cursor }) =>
+      cursor ? { files: [] } : { files: [], nextCursor: "more" }
+  }
+  const tree = new PickerTree({ api }, "preview", undefined, undefined, "zh_TW")
+  tree.add("root", { items: [{ name: "photos", folderId: "photos" }] })
+  await assert.rejects(
+    tree.collect(
+      [{ key: "root", selected: true }],
+      () => true,
+      () => {}
+    ),
+    /所選資料夾中沒有可下載的檔案/
+  )
+})
+
 test("lazy totals include inherited files and exclude exceptions across pages and file filters", () => {
   const jsx = {
     react: require("react"),
@@ -1846,14 +1870,14 @@ test("lazy totals include inherited files and exclude exceptions across pages an
     ".tsx"
   )
   const labels = require("../locales/zh/messages.json")
-  const render = (finished = false, model = tree) =>
+  const render = (finished = false, model = tree, messages = labels) =>
     require("react-dom/server").renderToStaticMarkup(
       jsx.react.createElement(LazyPicker, {
         tree: model,
         finished,
         header: (selectAll) =>
           jsx.react.createElement("header", null, selectAll),
-        t: (key) => labels["anchor_" + key].message,
+        t: (key) => messages["anchor_" + key].message,
         Icon: () => null,
         formatSize: (bytes) => bytes + " B"
       })
@@ -1870,17 +1894,25 @@ test("lazy totals include inherited files and exclude exceptions across pages an
     items: [{ key: "dir", name: ".github", dir: true }],
     hasMore: true
   })
+  const english = render(
+    false,
+    directories,
+    require("../locales/en/messages.json")
+  )
+  assert.match(english, /Load more/)
+  assert.match(english, /aria-label="Video"/)
+  assert.doesNotMatch(english, /[\p{Script=Han}]/u)
   const empty = render(false, directories)
   assert.match(empty, /<header>.*aria-label="全选".*<\/header>/)
   const noStats = (html) =>
     assert.doesNotMatch(html, /class="summary"|未知大小|total-size|已选|…|≥/)
   assert.doesNotMatch(empty, /repo-heading|gopeed/)
   noStats(empty)
-  assert.match(empty, /class="primary" disabled=""/)
+  assert.match(empty, /class="primary"[^>]* disabled=""/)
   directories.toggle(directories.root)
   const all = render(false, directories)
   noStats(all)
-  assert.doesNotMatch(all, /class="primary" disabled=""/)
+  assert.doesNotMatch(all, /class="primary"[^>]* disabled=""/)
   directories.toggle(directories.root)
   directories.append({
     key: "dir",

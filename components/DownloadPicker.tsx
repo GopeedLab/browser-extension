@@ -1234,11 +1234,7 @@ export function openPicker(
     if (reply.created !== reply.requested) return finish(t("partial"))
     finish(
       t("created") +
-        (lazy
-          ? " · " + reply.created + " 个文件"
-          : floating && reply.created > 1
-          ? " · " + reply.created
-          : ""),
+        (lazy || (floating && reply.created > 1) ? " · " + reply.created : ""),
       true,
       reply.canShow
     )

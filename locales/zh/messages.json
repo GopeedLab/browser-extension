@@ -233,6 +233,33 @@
   "anchor_title": {
     "message": "选择下载内容"
   },
+  "anchor_video": {
+    "message": "视频"
+  },
+  "anchor_audio": {
+    "message": "音频"
+  },
+  "anchor_image": {
+    "message": "图片"
+  },
+  "anchor_filterFiles": {
+    "message": "选择文件类型"
+  },
+  "anchor_loading": {
+    "message": "正在加载…"
+  },
+  "anchor_retryLoad": {
+    "message": "加载失败，点击重试"
+  },
+  "anchor_loadMore": {
+    "message": "加载更多"
+  },
+  "anchor_collecting": {
+    "message": "正在整理文件"
+  },
+  "anchor_noFiles": {
+    "message": "所选目录中没有可下载的文件"
+  },
   "anchor_emptyFolder": {
     "message": "空文件夹"
   },
