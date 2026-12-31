@@ -29,8 +29,8 @@
     "react-file-icon": "^1.4.0",
     "react-hook-form": "^7.50.1",
     "react-hook-form-mui": "7.0.0-beta.0",
-    "@gopeed/rest": "2.0.0",
-    "@gopeed/types": "2.0.0"
+    "@gopeed/rest": "2.1.0",
+    "@gopeed/types": "2.1.0"
   },
   "devDependencies": {
     "@babel/core": "7.23.3",
