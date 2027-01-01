@@ -1,4 +1,10 @@
 {
+  "anchor_openFailed": {
+    "message": "Задача добавлена. Не удалось открыть Gopeed."
+  },
+  "anchor_openGopeed": {
+    "message": "Открыть Gopeed"
+  },
   "settings": {
     "message": "Настройки"
   },
@@ -85,6 +91,9 @@
   },
   "settings_saved": {
     "message": "Настройки сохранены"
+  },
+  "site_enhancements": {
+    "message": "Улучшения сайтов"
   },
   "download_capture": {
     "message": "Перехват загрузок"
@@ -211,5 +220,22 @@
   },
   "language_settings": {
     "message": "Язык"
+  },
+  "anchor_download": {
+    "message": "Скачать"
+  },
+  "anchor_more": {
+    "message": "Другие параметры"
+  },
+  "anchor_preview": {
+    "message": "Просмотр обложки"
+  },
+  "anchor_provider": {
+    "message": "Предоставлено расширением $extension$",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

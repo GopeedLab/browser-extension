@@ -18,6 +18,11 @@ const settingsModule = { exports: {} }
 vm.runInNewContext(compile("options/types.ts"), {
   exports: settingsModule.exports
 })
+const settingsUtil = {}
+vm.runInNewContext(compile("util/settings.ts"), {
+  exports: settingsUtil,
+  require: () => settingsModule.exports
+})
 const background = compile("background/index.ts")
 const flush = () => new Promise(setImmediate)
 const item = {
@@ -42,10 +47,10 @@ function setup({
   v2 = false,
   response = { code: 0 },
   notify = false,
+  initialSettings,
   running = true
 } = {}) {
   const settings = structuredClone(settingsModule.exports.defaultSettings)
-  settings.confirmBeforeDownload = false
   settings.notifyOnNativeSuccess = notify
   const calls = []
   const suggestions = []
@@ -104,6 +109,7 @@ function setup({
   }
   let storageReads = 0
   const modules = {
+    "~background/anchors": { registerAnchors: () => () => {} },
     "~background/gopeed-api": { registerGopeedApi() {} },
     "~util/gopeed-sdk": class {
       async createTask() {
@@ -116,10 +122,12 @@ function setup({
       Storage: class {
         get() {
           return ++storageReads === 1
-            ? new Promise(() => {})
+            ? initialSettings ?? new Promise(() => {})
             : Promise.resolve(settings)
         }
-        watch() {}
+        watch(handlers) {
+          if (!initialSettings) handlers.settings({ newValue: settings })
+        }
       }
     },
     "~background/messages/api/select-server": {},
@@ -129,8 +137,11 @@ function setup({
     "~options/components/RemoteSettings": {
       getFullUrl: (server) => server.url
     },
-    "~options/types": { defaultSettings: settings },
-    "~util/settings": { getMergedSettings: (value) => value }
+    "~options/types": settingsModule.exports,
+    "~util/settings": {
+      getMergedSettings: (value) =>
+        Object.assign(settings, settingsUtil.getMergedSettings(value))
+    }
   }
   const context = {
     chrome,
@@ -205,6 +216,48 @@ function setup({
       })
   }
 }
+
+function firstCapture(firefox) {
+  let load
+  const initialSettings = new Promise((resolve) => {
+    load = resolve
+  })
+  const h = setup({ firefox, v2: true, initialSettings })
+  const download = firefox ? h.headers() : h.download()
+  const creates = () => h.messages.filter((m) => m.method === "create")
+  return { h, load, download, creates }
+}
+
+test("the first capture uses the saved preference and skips confirmation by default", async () => {
+  for (const firefox of [false, true]) {
+    for (const stored of [
+      null,
+      {},
+      { confirmBeforeDownload: false },
+      { confirmBeforeDownload: true }
+    ]) {
+      const { load, download, creates } = firstCapture(firefox)
+      await flush()
+      assert.equal(creates().length, 0)
+      load(stored)
+      await download
+      assert.equal(creates().length, 1)
+      assert.equal(creates()[0].meta.silent, !stored?.confirmBeforeDownload)
+    }
+  }
+})
+
+test("Chrome keeps the download when settings arrive after the handoff deadline", async () => {
+  const { h, load, download, creates } = firstCapture(false)
+  const deadline = [...h.timers.values()].find(({ delay }) => delay === 10000)
+  deadline.callback()
+  await download
+  load(null)
+  await flush()
+  assert.equal(creates().length, 0)
+  assert.deepEqual(h.calls, [])
+  assert.deepEqual(h.suggestions, [1])
+})
 
 test("local failure resumes the original browser download and obeys the notification switch", async () => {
   for (const notify of [false, true]) {

@@ -3,6 +3,7 @@ import type { Server } from "~types"
 
 export interface Settings {
   enabled: boolean
+  siteEnhancements: boolean
   autoWakeup: boolean
   ctrlDisableCapture: boolean
   confirmBeforeDownload: boolean
@@ -32,9 +33,10 @@ export interface Settings {
 
 export const defaultSettings: Settings = {
   enabled: true,
+  siteEnhancements: true,
   autoWakeup: true,
   ctrlDisableCapture: true,
-  confirmBeforeDownload: true,
+  confirmBeforeDownload: false,
   notifyOnNativeSuccess: false,
   excludeDomains: {
     enabled: false,
