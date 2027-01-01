@@ -205,5 +205,136 @@
   },
   "language_settings": {
     "message": "Dil"
+  },
+  "notify_on_native_success": {
+    "message": "Tapşırıq əlavə edildikdə bildiriş"
+  },
+  "notify_on_native_success_desc": {
+    "message": "Yerli endirmə proqramına tapşırıq əlavə edildikdə bildiriş göstər"
+  },
+  "site_enhancements": {
+    "message": "Saytlar üçün əlavə funksiyalar"
+  },
+  "anchor_options": {
+    "message": "Seçimlər"
+  },
+  "anchor_cancel": {
+    "message": "Ləğv et"
+  },
+  "anchor_files": {
+    "message": "Fayllar"
+  },
+  "anchor_expand": {
+    "message": "Genişləndir"
+  },
+  "anchor_collapse": {
+    "message": "Yığ"
+  },
+  "anchor_title": {
+    "message": "Endiriləcək faylları seç"
+  },
+  "anchor_video": {
+    "message": "Video"
+  },
+  "anchor_audio": {
+    "message": "Audio"
+  },
+  "anchor_image": {
+    "message": "Şəkillər"
+  },
+  "anchor_filterFiles": {
+    "message": "Fayl növünə görə süzgəcdən keçir"
+  },
+  "anchor_loading": {
+    "message": "Yüklənir…"
+  },
+  "anchor_retryLoad": {
+    "message": "Yükləmək mümkün olmadı. Yenidən cəhd et"
+  },
+  "anchor_loadMore": {
+    "message": "Daha çox yüklə"
+  },
+  "anchor_collecting": {
+    "message": "Fayllar toplanır"
+  },
+  "anchor_noFiles": {
+    "message": "Seçilmiş qovluqlarda endirilə bilən fayl yoxdur."
+  },
+  "anchor_emptyFolder": {
+    "message": "Boş qovluq"
+  },
+  "anchor_resolving": {
+    "message": "Mövcud fayllar axtarılır…"
+  },
+  "anchor_preview": {
+    "message": "Üz qabığına önbaxış"
+  },
+  "anchor_creating": {
+    "message": "Tapşırıqlar yaradılır…"
+  },
+  "anchor_createFailed": {
+    "message": "Heç bir tapşırıq əlavə edilmədi. Yenidən endirməyə cəhd et."
+  },
+  "anchor_openFailed": {
+    "message": "Tapşırıq əlavə edildi. Gopeed-i açmaq mümkün olmadı."
+  },
+  "anchor_openGopeed": {
+    "message": "Gopeed-i aç"
+  },
+  "anchor_created": {
+    "message": "Tapşırıqlar Gopeed-ə əlavə edildi"
+  },
+  "anchor_partial": {
+    "message": "Tapşırıqların yalnız bir hissəsi yaradıldı. Yenidən cəhd etməzdən əvvəl Gopeed-i yoxla."
+  },
+  "anchor_unknown": {
+    "message": "Tapşırıqların yaradılıb-yaradılmadığını Gopeed-də yoxla."
+  },
+  "anchor_lost": {
+    "message": "Gopeed ilə əlaqə kəsildi. Bu paneli bağla və yenidən cəhd et."
+  },
+  "anchor_close": {
+    "message": "Bağla"
+  },
+  "anchor_batch": {
+    "message": "Seçilmiş fayllara tətbiq et"
+  },
+  "anchor_default": {
+    "message": "Faylın standart parametrləri"
+  },
+  "anchor_follows": {
+    "message": "Qrup parametrlərinə uyğun"
+  },
+  "anchor_custom": {
+    "message": "Fərdi"
+  },
+  "anchor_fallback": {
+    "message": "Bu fayl üçün əlçatan deyil. Standart dəyər istifadə olunur."
+  },
+  "anchor_invalid": {
+    "message": "Etibarlı dəyər seç"
+  },
+  "anchor_all": {
+    "message": "Hamısını seç"
+  },
+  "anchor_selected": {
+    "message": "seçilib"
+  },
+  "anchor_choose": {
+    "message": "Seç…"
+  },
+  "anchor_download": {
+    "message": "Endir"
+  },
+  "anchor_more": {
+    "message": "Əlavə seçimlər"
+  },
+  "anchor_provider": {
+    "message": "$extension$ genişləndirməsi tərəfindən təmin edilir",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }
