@@ -1,4 +1,10 @@
 {
+  "anchor_openFailed": {
+    "message": "Завдання додано. Не вдалося відкрити Gopeed."
+  },
+  "anchor_openGopeed": {
+    "message": "Відкрити Gopeed"
+  },
   "settings": {
     "message": "Налаштування"
   },
@@ -85,6 +91,9 @@
   },
   "settings_saved": {
     "message": "Налаштування збережено"
+  },
+  "site_enhancements": {
+    "message": "Покращення сайтів"
   },
   "download_capture": {
     "message": "Перехоплення завантажень"
@@ -211,5 +220,22 @@
   },
   "language_settings": {
     "message": "Мова"
+  },
+  "anchor_download": {
+    "message": "Завантажити"
+  },
+  "anchor_more": {
+    "message": "Інші параметри"
+  },
+  "anchor_preview": {
+    "message": "Перегляд обкладинки"
+  },
+  "anchor_provider": {
+    "message": "Надається розширенням $extension$",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

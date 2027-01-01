@@ -1,4 +1,10 @@
 {
+  "anchor_openFailed": {
+    "message": "작업이 추가되었지만 Gopeed를 열 수 없습니다."
+  },
+  "anchor_openGopeed": {
+    "message": "Gopeed 열기"
+  },
   "settings": {
     "message": "설정"
   },
@@ -85,6 +91,9 @@
   },
   "settings_saved": {
     "message": "설정이 저장되었습니다"
+  },
+  "site_enhancements": {
+    "message": "사이트 기능 향상"
   },
   "download_capture": {
     "message": "다운로드 캡처"
@@ -211,5 +220,22 @@
   },
   "language_settings": {
     "message": "언어"
+  },
+  "anchor_download": {
+    "message": "다운로드"
+  },
+  "anchor_more": {
+    "message": "추가 옵션"
+  },
+  "anchor_preview": {
+    "message": "표지 미리보기"
+  },
+  "anchor_provider": {
+    "message": "$extension$ 확장 프로그램에서 제공",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

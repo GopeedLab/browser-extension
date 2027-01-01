@@ -1,17 +1,29 @@
-import path from "path"
-import Client from "@gopeed/rest"
-import { type Request } from "@gopeed/types"
-import contentDisposition from "content-disposition"
+import path from "path";
+import { type Request } from "@gopeed/types";
+import contentDisposition from "content-disposition";
 
-import { Storage } from "@plasmohq/storage"
 
-import { requestServerSelection } from "~background/messages/api/select-server"
-import { skip as pressToSkip } from "~background/messages/api/skip"
-import { STORAGE_SETTINGS } from "~constants"
-import { getMessage } from "~i18n"
-import { getFullUrl } from "~options/components/RemoteSettings"
-import { defaultSettings, type Settings } from "~options/types"
-import { getMergedSettings } from "~util/settings"
+
+import { Storage } from "@plasmohq/storage";
+
+
+
+import { registerAnchors } from "~background/anchors";
+import { registerGopeedApi } from "~background/gopeed-api";
+import { requestServerSelection } from "~background/messages/api/select-server";
+import { skip as pressToSkip } from "~background/messages/api/skip";
+import { connectNativeAndPost, hasNativePort, nativeConnection } from "~background/native";
+import { STORAGE_SETTINGS } from "~constants";
+import { getMessage } from "~i18n";
+import { getFullUrl } from "~options/components/RemoteSettings";
+import { defaultSettings, type Settings } from "~options/types";
+import type { Server } from "~types";
+import Client from "~util/gopeed-sdk";
+import { getMergedSettings } from "~util/settings";
+
+
+
+
 
 export {}
 
@@ -76,7 +88,9 @@ function initContextMenus() {
     const downloadInfo: DownloadInfo = {
       url: url,
       filename: filename,
-      filesize: 0 // Unknown file size for context menu downloads
+      filesize: 0, // Unknown file size for context menu downloads
+      method: "GET",
+      privateDownload: tab?.incognito
     }
 
     // Get download handler and execute
@@ -102,81 +116,19 @@ function initContextMenus() {
   })
 }
 
-let connectNativePort: chrome.runtime.Port | null = null
-let nativeRequestQueue: Promise<unknown> = Promise.resolve()
-
-function connectNative(): boolean {
-  if (connectNativePort) {
-    return true
-  }
-  try {
-    connectNativePort = chrome.runtime.connectNative("com.gopeed.gopeed")
-    connectNativePort.onDisconnect.addListener(() => {
-      connectNativePort = null
-    })
-    return true
-  } catch (e) {
-    console.error(e)
-    return false
-  }
-}
-
-function connectNativeAndPost<T>(
-  message: HostRequest<any>
-): Promise<HostResponse<T>> {
-  // The native protocol has no request IDs, so only one request can be in flight.
-  const request = nativeRequestQueue.then(() => {
-    if (!connectNative()) {
-      throw new Error("Native host unavailable")
-    }
-    const port = connectNativePort
-    return new Promise<HostResponse<T>>((resolve, reject) => {
-      const cleanup = () => {
-        clearTimeout(timer)
-        port.onMessage.removeListener(onMessage)
-        port.onDisconnect.removeListener(onDisconnect)
-      }
-      const onMessage = (response: HostResponse<T>) => {
-        cleanup()
-        resolve(response)
-      }
-      const onDisconnect = () => {
-        cleanup()
-        reject(
-          new Error(
-            chrome.runtime.lastError?.message || "Native host disconnected"
-          )
-        )
-      }
-      const timer = setTimeout(() => {
-        cleanup()
-        connectNativePort = null
-        port.disconnect()
-        reject(new Error("Native host response timed out"))
-      }, 30000)
-      port.onMessage.addListener(onMessage)
-      port.onDisconnect.addListener(onDisconnect)
-      try {
-        port.postMessage(message)
-      } catch (e) {
-        cleanup()
-        reject(e)
-      }
-    })
-  })
-  nativeRequestQueue = request.catch(() => {})
-  return request
-}
-
-connectNative()
+void nativeConnection().catch(() => {})
 
 const isFirefox = process.env.PLASMO_BROWSER === "firefox"
 const storage = new Storage()
 
-let settingsCache = defaultSettings
+let settingsCache: Settings | undefined
 let isRunningCache = false
 const t = (key: string, substitutions?: string | string[]) =>
-  getMessage(settingsCache.language, key, substitutions)
+  getMessage(
+    settingsCache?.language ?? defaultSettings.language,
+    key,
+    substitutions
+  )
 
 async function refreshSettings(): Promise<Settings> {
   const storedSettings = await storage.get<Settings>(STORAGE_SETTINGS)
@@ -185,14 +137,20 @@ async function refreshSettings(): Promise<Settings> {
   return settings
 }
 
+const updatePickerTheme = registerAnchors(
+  refreshSettings,
+  registerGopeedApi(refreshSettings),
+  isDomainMatch
+)
+
 storage.watch({
   [STORAGE_SETTINGS]: (settingsChange) => {
-    if (!settingsChange?.newValue) {
-      return
+    const previousLanguage = settingsCache?.language ?? defaultSettings.language
+    const previousTheme = settingsChange?.oldValue?.theme ?? defaultSettings.theme
+    settingsCache = getMergedSettings(settingsChange?.newValue)
+    if (previousTheme !== settingsCache.theme) {
+      updatePickerTheme(settingsCache.theme)
     }
-
-    const previousLanguage = settingsCache.language
-    settingsCache = getMergedSettings(settingsChange.newValue)
 
     if (previousLanguage !== settingsCache.language) {
       chrome.contextMenus.update(
@@ -224,6 +182,11 @@ async function refreshIsRunning(): Promise<boolean> {
   return isRunningCache
 }
 
+// A download can wake the worker before the user's confirmation preference is read.
+const initialSettings = refreshSettings().catch((error) => {
+  console.warn("Failed to load download settings", error)
+})
+
 // Try to avoid the issue of the extension inactive after the browser is restarted.
 // https://stackoverflow.com/a/76344225/8129004
 chrome.runtime.onStartup &&
@@ -235,7 +198,7 @@ chrome.runtime.onStartup &&
     await refreshSettings()
     await refreshIsRunning()
   }, 3000)
-  await refreshSettings()
+  await initialSettings
   await refreshIsRunning()
 
   // Initialize context menus
@@ -261,34 +224,38 @@ interface DownloadInfo {
   filename: string
   filesize: number
   tabId?: number
+  method?: string
+  privateDownload?: boolean
 }
 
-const requestHeaderMap = new Map<string, Record<string, string>>()
+const requestHeaderMap = new Map<
+  string,
+  {
+    headers: Record<string, string>
+    method: string
+  }
+>()
 
 function storeRequestHeaders(
   details: chrome.webRequest.WebRequestHeadersDetails
 ) {
-  if (!details.requestHeaders || details.requestHeaders.length === 0) {
-    return
-  }
+  const requestHeaders = (details.requestHeaders ?? []).reduce<
+    Record<string, string>
+  >((acc, header) => {
+    if (header.name && header.value) {
+      acc[header.name] = header.value
+    }
+    return acc
+  }, {})
 
-  const requestHeaders = details.requestHeaders.reduce<Record<string, string>>(
-    (acc, header) => {
-      if (header.name && header.value) {
-        acc[header.name] = header.value
-      }
-      return acc
-    },
-    {}
-  )
-
-  if (Object.keys(requestHeaders).length > 0) {
-    requestHeaderMap.set(details.url, requestHeaders)
-  }
+  requestHeaderMap.set(details.url, {
+    headers: requestHeaders,
+    method: details.method
+  })
 }
 
 function consumeRequestHeaders(url: string): Record<string, string> {
-  const headers = requestHeaderMap.get(url) || {}
+  const headers = requestHeaderMap.get(url)?.headers || {}
   if (requestHeaderMap.has(url)) {
     requestHeaderMap.delete(url)
   }
@@ -378,23 +345,38 @@ async function handleBrowserDownload(
 ) {
   let paused = false
   let cancelled = false
-  const settings = settingsCache
+  let finishHandoff: (cancelled: boolean) => void
+  const handoffFinished = new Promise<boolean>((resolve) => {
+    finishHandoff = resolve
+  })
   let handoffTimer: ReturnType<typeof setTimeout> | undefined
-  // Include native host queue time in Chrome's filename-selection deadline.
-  const handoffTimeout =
-    suggest && !settings.remote.enabled
-      ? new Promise<boolean>((resolve) => {
-          handoffTimer = setTimeout(() => resolve(false), 10000)
-        })
-      : undefined
+  const handoffController =
+    suggest && !settingsCache?.remote.enabled ? new AbortController() : undefined
+  // Include settings and native host queue time in Chrome's filename-selection deadline.
+  const handoffTimeout = handoffController
+    ? new Promise<boolean>((resolve) => {
+        handoffTimer = setTimeout(() => {
+          handoffController.abort()
+          resolve(false)
+        }, 10000)
+      })
+    : undefined
   try {
     if (item.byExtensionId === chrome.runtime.id) {
       return
     }
+    if (!settingsCache) {
+      await (handoffTimeout
+        ? Promise.race([initialSettings, handoffTimeout])
+        : initialSettings)
+    }
+    const settings = settingsCache
+    if (!settings || handoffController?.signal.aborted) return
     const info: DownloadInfo = {
       url: item.finalUrl || item.url,
       filename: item.filename,
-      filesize: item.fileSize
+      filesize: item.fileSize,
+      privateDownload: item.incognito
     }
     const downloadUrl = item.finalUrl || item.url
     if (isFirefox && downloadEventSkipMap.get(downloadUrl)) {
@@ -417,7 +399,7 @@ async function handleBrowserDownload(
     }
 
     if (!settings.remote.enabled) {
-      const handoff = handler()
+      const handoff = handler(handoffController?.signal, handoffFinished)
       const success = await (handoffTimeout
         ? Promise.race([handoff, handoffTimeout])
         : handoff)
@@ -436,6 +418,7 @@ async function handleBrowserDownload(
     try {
       if (paused && !cancelled) await chrome.downloads.resume(item.id)
     } finally {
+      finishHandoff(cancelled)
       suggest?.()
     }
   }
@@ -466,6 +449,19 @@ function checkContentDisposition(
 if (isFirefox) {
   chrome.webRequest.onHeadersReceived.addListener(
     function (res) {
+      // A returned download belongs to this extension. Firefox may observe its
+      // response before downloads.onCreated can inspect byExtensionId.
+      const { originUrl, incognito, cookieStoreId } = res as typeof res & {
+        originUrl?: string
+        incognito?: boolean
+        cookieStoreId?: string
+      }
+      if (
+        [originUrl, res.initiator].some(
+          (url) => url?.startsWith(chrome.runtime.getURL("/"))
+        )
+      )
+        return
       if (res.statusCode !== 200 || res.type == "xmlhttprequest") {
         return
       }
@@ -496,31 +492,47 @@ if (isFirefox) {
         url: res.url,
         filename,
         filesize,
-        tabId: res.tabId
+        tabId: res.tabId,
+        method: res.method,
+        privateDownload:
+          incognito || (!!cookieStoreId && cookieStoreId !== "firefox-default")
       }
       downloadEventSkipMap.set(res.url, true)
-      if (!downloadFilter(info, settingsCache)) {
-        return
-      }
-
-      const settings = settingsCache
-      const handler = downloadHandler(info, settings)
-      if (!handler) {
-        return
-      }
-
-      if (!settings.remote.enabled) {
-        // Firefox can decide at the response, before creating a download or save dialog.
-        return handler().then((success: boolean) => ({ cancel: success }))
-      }
-
-      handler()
-
-      return { cancel: true }
+      return settingsCache
+        ? handleFirefoxDownload(info)
+        : initialSettings.then(() => handleFirefoxDownload(info))
     },
     { urls: ["<all_urls>"], types: ["main_frame", "sub_frame"] },
     ["blocking", "responseHeaders"]
   )
+}
+
+function handleFirefoxDownload(info: DownloadInfo) {
+  const settings = settingsCache
+  if (!settings || !downloadFilter(info, settings)) {
+    return
+  }
+
+  const handler = downloadHandler(info, settings)
+  if (!handler) {
+    return
+  }
+
+  if (!settings.remote.enabled) {
+    // Firefox can decide at the response, before creating a download or save dialog.
+    let finish: (success: boolean) => void
+    const finished = new Promise<boolean>((resolve) => {
+      finish = resolve
+    })
+    return handler(undefined, finished).then((success: boolean) => {
+      finish(success)
+      return { cancel: success }
+    })
+  }
+
+  handler()
+
+  return { cancel: true }
 }
 
 function handleRemoteDownload(
@@ -570,7 +582,7 @@ function handleRemoteDownload(
       await chrome.tabs.sendMessage(tabId, {
         name: "show-server-selector",
         body: {
-          servers: settings.remote.servers,
+          servers: settings.remote.servers.map(({ protocol, url }) => ({ protocol, url })),
           downloadInfo: {
             url: info.url,
             filename: info.filename
@@ -710,49 +722,51 @@ function createDownloadTask(
   }
 }
 
-interface HostRequest<T> {
-  method: string
-  meta?: Record<string, any>
-  params?: T
-}
-
-interface HostResponse<T> {
-  code: number
-  data?: T
-  message?: string
-}
-
 function handleNativeDownload(
   info: DownloadInfo,
   settings: Settings,
   isRunning: boolean
 ): Function | undefined {
-  if (!connectNativePort) {
+  if (!hasNativePort()) {
     return
   }
   if (!settings.autoWakeup && !isRunning) {
     return
   }
 
-  return async () => {
+  return async (signal?: AbortSignal, handoffFinished?: Promise<boolean>) => {
     try {
-      const req = await toCreateRequest(info)
-      const response = await connectNativeAndPost<string>({
-        method: "create",
-        meta: {
-          silent: !settings.confirmBeforeDownload
-        },
-        params: btoa(
-          JSON.stringify({ req }).replace(
-            /[\u007f-\uffff]/g,
-            (character) =>
-              "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0")
-          )
+      const captured = requestHeaderMap.get(info.url)
+      const method = info.method ?? captured?.method
+      const canReturn =
+        settings.confirmBeforeDownload &&
+        method === "GET" &&
+        !info.privateDownload &&
+        /^https?:\/\//i.test(info.url) &&
+        !Object.keys(captured?.headers ?? {}).some((name) =>
+          /^(authorization$|range$|x-)/i.test(name)
         )
-      })
-      if (response?.code !== 0) {
-        throw new Error(response?.message || "Native download failed")
-      }
+      const req = await toCreateRequest(info)
+      const session = await nativeConnection()
+      await session.createTask(
+        { req },
+        {
+          silent: !settings.confirmBeforeDownload,
+          signal,
+          onEvent: canReturn
+            ? async (event) => {
+                if (event.type !== "returnToBrowser") return
+                if (handoffFinished && !(await handoffFinished)) return
+                const filename = info.filename?.split(/[\\/]/).pop()
+                await chrome.downloads.download({
+                  url: info.url,
+                  ...(filename ? { filename } : {})
+                })
+              }
+            : undefined
+        }
+      )
+      if (signal?.aborted) return false
 
       if (!settings.confirmBeforeDownload && settings.notifyOnNativeSuccess) {
         await showNativeNotification(
@@ -763,6 +777,7 @@ function handleNativeDownload(
       }
       return true
     } catch (e) {
+      if (signal?.aborted) return false
       console.error(e)
       if (!settings.confirmBeforeDownload && settings.notifyOnNativeSuccess) {
         await showNativeNotification(
