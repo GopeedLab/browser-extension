@@ -1,3 +1,4 @@
+import type { Server } from "~types"
 import type { PlasmoMessaging } from "@plasmohq/messaging"
 
 export interface ServerSelectionRequest {

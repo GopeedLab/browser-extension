@@ -39,6 +39,7 @@ function event() {
 
 function setup({
   firefox = false,
+  v2 = false,
   response = { code: 0 },
   notify = false,
   running = true
@@ -56,6 +57,12 @@ function setup({
     onDisconnect: event(),
     disconnect: () => calls.push(["disconnect"]),
     postMessage(message) {
+      if (message.method === "hello") {
+        queueMicrotask(() => port.onMessage.emit(v2
+          ? { _id: message._id, code: 0, data: { protocolVersion: 2 } }
+          : { code: 1, message: "Unknown method: hello" }))
+        return
+      }
       messages.push(message)
       if (response === "throw") throw new Error("Post failed")
       if (response === "pending") return
@@ -63,7 +70,8 @@ function setup({
         if (response === "disconnect") port.onDisconnect.emit()
         else
           port.onMessage.emit(
-            message.method === "ping" ? { code: 0, data: running } : response
+            { ...(v2 ? { _id: message._id } : {}),
+              ...(message.method === "ping" ? { code: 0, data: running } : response) }
           )
       })
     }
@@ -96,7 +104,8 @@ function setup({
   }
   let storageReads = 0
   const modules = {
-    "@gopeed/rest": class {
+    "~background/gopeed-api": { registerGopeedApi() {} },
+    "~util/gopeed-sdk": class {
       async createTask() {
         calls.push(["remote-create"])
         if (response.code !== 0) throw new Error("Remote create failed")
@@ -126,7 +135,9 @@ function setup({
   const context = {
     chrome,
     exports: {},
+    crypto: require("node:crypto").webcrypto,
     btoa,
+    AbortController,
     process: { env: { PLASMO_BROWSER: firefox ? "firefox" : "chrome" } },
     console: { log() {}, warn() {}, error() {} },
     require: (name) => (name === "path" ? require(name) : modules[name]),
@@ -138,10 +149,13 @@ function setup({
     },
     clearTimeout: (id) => timers.delete(id)
   }
+  const nativeExports = {}
+  vm.runInNewContext(compile("background/native.ts"), { ...context, exports: nativeExports })
+  modules["~background/native"] = nativeExports
   vm.runInNewContext(
     background +
       `
-    globalThis.api = { connectNativeAndPost, initContextMenus };
+    globalThis.api = { connectNativeAndPost: require("~background/native").connectNativeAndPost, initContextMenus };
   `,
     context
   )
@@ -230,6 +244,69 @@ test("filename selection is held until acknowledgement, then the cancelled place
   }
 })
 
+test("an immediate return waits for Chrome to finish handoff and replays the download only once", async () => {
+  const h = setup({ v2: true, response: "pending" })
+  h.settings.confirmBeforeDownload = true
+  h.chrome.webRequest.onBeforeSendHeaders.emit({
+    url: item.url,
+    method: "GET",
+    requestHeaders: []
+  })
+  let finishErase
+  h.chrome.downloads.erase = () =>
+    new Promise((resolve) => {
+      finishErase = resolve
+    })
+  const handoff = h.download()
+  await flush()
+  const req = h.messages.find((m) => m.method === "create")
+  assert.equal(req.meta.events, true)
+  h.port.onMessage.emit({ _id: req._id, code: 0 })
+  const event = { _id: req._id, type: "event", event: "returnToBrowser" }
+  h.port.onMessage.emit(event)
+  h.port.onMessage.emit(event)
+  await flush()
+  assert.deepEqual(
+    h.calls.map(([name]) => name),
+    ["cancel"]
+  )
+  finishErase()
+  await handoff
+  await flush()
+  assert.deepEqual(
+    h.calls.map(([name]) => name),
+    ["cancel", "download"]
+  )
+  assert.equal(h.calls[1][1].url, item.url)
+})
+
+test("a POST capture and an expired handoff cannot replay a browser download", async () => {
+  for (const method of ["POST", "GET"]) {
+    const h = setup({ v2: true, response: "pending" })
+    h.settings.confirmBeforeDownload = true
+    h.chrome.webRequest.onBeforeSendHeaders.emit({
+      url: item.url,
+      method,
+      requestHeaders: []
+    })
+    const handoff = h.download()
+    await flush()
+    const req = h.messages.at(-1)
+    assert.equal(!!req.meta.events, method === "GET")
+    const deadline = [...h.timers.values()].find((t) => t.delay === 10000)
+    deadline.callback()
+    await handoff
+    h.port.onMessage.emit({ _id: req._id, code: 0 })
+    h.port.onMessage.emit({
+      _id: req._id,
+      type: "event",
+      event: "returnToBrowser"
+    })
+    await flush()
+    assert.deepEqual(h.calls, [])
+  }
+})
+
 test("confirmation mode still falls back on failure without a browser notification", async () => {
   const h = setup({ response: { code: 1 }, notify: true })
   h.settings.confirmBeforeDownload = true
@@ -258,7 +335,7 @@ test("disconnects and synchronous post failures resume without notifications or 
     await h.download()
     assert.deepEqual(h.calls, [])
     assert.deepEqual(h.suggestions, [1])
-    assert.equal(h.port.onMessage.listeners.size, 0)
+    assert.equal(h.port.onMessage.listeners.size, response === "disconnect" ? 0 : 1)
     assert.equal(h.port.onDisconnect.listeners.size, 1)
     assert.equal(h.timers.size, 0)
   }
@@ -311,20 +388,20 @@ test("Chrome's 10-second deadline includes native host queue time", async () => 
     await flush()
     assert.deepEqual(h.messages.map(({ method }) => method), ["ping"])
 
-    const finishPing = async () => {
+    const finishPing = async (methods) => {
       h.port.onMessage.emit({ code: 0, data: true })
       await ping
       await flush()
-      assert.deepEqual(h.messages.map(({ method }) => method), ["ping", "create"])
+      assert.deepEqual(h.messages.map(({ method }) => method), methods)
     }
-    if (!queuedAtTimeout) await finishPing()
+    if (!queuedAtTimeout) await finishPing(["ping", "create"])
     assert.ok([...h.timers.values()].includes(timeout), "queueing must not reset the deadline")
     timeout.callback()
     await download
     assert.deepEqual(h.suggestions, [1])
     assert.deepEqual(h.calls, [])
 
-    if (queuedAtTimeout) await finishPing()
+    if (queuedAtTimeout) await finishPing(["ping"])
     h.port.onMessage.emit({ code: 0 })
     await flush()
     assert.deepEqual(h.calls, [])
