@@ -36,7 +36,10 @@ function event() {
   const listeners = new Set()
   return {
     listeners,
-    addListener: (listener) => listeners.add(listener),
+    addListener(listener, filter) {
+      this.filter = filter
+      listeners.add(listener)
+    },
     removeListener: (listener) => listeners.delete(listener),
     emit: (...args) => [...listeners].map((listener) => listener(...args))[0]
   }
@@ -370,6 +373,33 @@ test("confirmation mode still falls back on failure without a browser notificati
     h.messages.find(({ method }) => method === "create").meta.silent,
     false
   )
+})
+
+test("non-navigation downloads only forward cookies observed on the request", async () => {
+  for (const type of ["xmlhttprequest", "other", "object"]) {
+    const h = setup()
+    const event = h.chrome.webRequest.onBeforeSendHeaders
+    assert.ok(event.filter.types.includes(type))
+    let reads = 0
+    h.chrome.cookies = {
+      async getAll() {
+        reads++
+        return [{ name: "session", value: "stored" }]
+      }
+    }
+    const cookie = type === "xmlhttprequest" ? "session=captured" : undefined
+    if (type !== "other") {
+      event.emit({
+        url: item.url,
+        type,
+        requestHeaders: cookie ? [{ name: "Cookie", value: cookie }] : []
+      })
+    }
+    await h.download(item)
+    const create = h.messages.find(({ method }) => method === "create")
+    assert.equal(JSON.parse(atob(create.params)).req.extra.header.Cookie, cookie)
+    assert.equal(reads, 0)
+  }
 })
 
 test("Unicode URLs survive the native host's base64 JSON decoder", async () => {

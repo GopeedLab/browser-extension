@@ -329,7 +329,10 @@ const downloadEventSkipMap = new Map<string, boolean>()
 
 chrome.webRequest.onBeforeSendHeaders.addListener(
   storeRequestHeaders,
-  { urls: ["<all_urls>"], types: ["main_frame", "sub_frame"] },
+  {
+    urls: ["<all_urls>"],
+    types: ["main_frame", "sub_frame", "xmlhttprequest", "other", "object"]
+  },
   isFirefox ? ["requestHeaders"] : ["requestHeaders", "extraHeaders"]
 )
 
