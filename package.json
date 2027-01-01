@@ -51,7 +51,10 @@
       "lmdb",
       "msgpackr-extract",
       "sharp"
-    ]
+    ],
+    "patchedDependencies": {
+      "@plasmohq/parcel-packager@0.6.15": "patches/@plasmohq__parcel-packager@0.6.15.patch"
+    }
   },
   "manifest": {
     "default_locale": "en",
