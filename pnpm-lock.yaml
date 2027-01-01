@@ -401,10 +401,10 @@ packages:
     resolution: {integrity: sha512-9TANp6GPoMtYzQdt54kfAyMmz1+osLlXdg2ENroU7zzrtflTLrrC/lgrIfaSe+Wu0b89GKccT7vxXA0MoAIO+Q==}
 
   '@gopeed/rest@2.1.0':
-    resolution: {integrity: sha512-9XcqSLtwryEkbZ0Rz2oNLi5DYI1L+ISQTegpPFOI17x69vhEICZYKXurMRfjz74hD69tS5txxEBssYrtc+EIJQ==}
+    resolution: {integrity: sha512-CkCd8mX4sE+ft7a/ocltfbvgN4j1XiMhdhXa60weGmR05QGDmOdmmn5hOcqAgiBrlyYoWTQ+UyidsDpWwvHeXg==}
 
   '@gopeed/types@2.1.0':
-    resolution: {integrity: sha512-VzzvOtLwWdILNhEi/92mdh8nK1ezLblZrl03L0NgcF4kQd9ZbA7cwmOPcaYTHDMUdm2HJ1/BHHZMyxl2hK5Q0Q==}
+    resolution: {integrity: sha512-VRb+IJpjf3h4O42ydXLoaP+pwPJQFV0UcFB4IsqCoBh0NcRARkJGU2Io2NS8QdpSIPGT6Esfgcjir58Fna42dw==}
 
   '@ianvs/prettier-plugin-sort-imports@4.1.1':
     resolution: {integrity: sha512-kJhXq63ngpTQ2dxgf5GasbPJWsJA3LgoOdd7WGhpUSzLgLgI4IsIzYkbJf9kmpOHe7Vdm/o3PcRA3jmizXUuAQ==}
