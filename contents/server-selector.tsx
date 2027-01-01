@@ -1,3 +1,4 @@
+import type { Server } from "~types"
 import {
   Box,
   Button,

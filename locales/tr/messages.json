@@ -1,4 +1,10 @@
 {
+  "anchor_openFailed": {
+    "message": "Görev eklendi. Gopeed açılamadı."
+  },
+  "anchor_openGopeed": {
+    "message": "Gopeed’i aç"
+  },
   "settings": {
     "message": "Ayarlar"
   },
@@ -28,6 +34,12 @@
   },
   "download_settings": {
     "message": "İndirme ayarları"
+  },
+  "notify_on_native_success": {
+    "message": "Görev ekleme bildirimi"
+  },
+  "notify_on_native_success_desc": {
+    "message": "Yerel indirme yöneticisine görev eklendiğinde bildirim göster"
   },
   "auto_wakeup": {
     "message": "Otomatik başlatma"
@@ -79,6 +91,9 @@
   },
   "settings_saved": {
     "message": "Ayarlar kaydedildi"
+  },
+  "site_enhancements": {
+    "message": "Site geliştirmeleri"
   },
   "download_capture": {
     "message": "İndirme yakalama"
@@ -205,5 +220,22 @@
   },
   "language_settings": {
     "message": "Dil"
+  },
+  "anchor_download": {
+    "message": "İndir"
+  },
+  "anchor_more": {
+    "message": "Diğer seçenekler"
+  },
+  "anchor_preview": {
+    "message": "Kapağı önizle"
+  },
+  "anchor_provider": {
+    "message": "$extension$ uzantısı tarafından sağlanır",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

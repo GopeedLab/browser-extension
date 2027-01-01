@@ -1,4 +1,10 @@
 {
+  "anchor_openFailed": {
+    "message": "Tarefa adicionada. Não foi possível abrir o Gopeed."
+  },
+  "anchor_openGopeed": {
+    "message": "Abrir Gopeed"
+  },
   "settings": {
     "message": "Configurações"
   },
@@ -28,6 +34,12 @@
   },
   "download_settings": {
     "message": "Configurações de download"
+  },
+  "notify_on_native_success": {
+    "message": "Notificação de tarefa adicionada"
+  },
+  "notify_on_native_success_desc": {
+    "message": "Mostrar uma notificação ao adicionar uma tarefa ao gerenciador de downloads local"
   },
   "auto_wakeup": {
     "message": "Abertura automática"
@@ -79,6 +91,9 @@
   },
   "settings_saved": {
     "message": "Configurações salvas"
+  },
+  "site_enhancements": {
+    "message": "Melhorias em sites"
   },
   "download_capture": {
     "message": "Captura de downloads"
@@ -205,5 +220,22 @@
   },
   "language_settings": {
     "message": "Idioma"
+  },
+  "anchor_download": {
+    "message": "Baixar"
+  },
+  "anchor_more": {
+    "message": "Mais opções"
+  },
+  "anchor_preview": {
+    "message": "Visualizar capa"
+  },
+  "anchor_provider": {
+    "message": "Recurso fornecido pela extensão $extension$",
+    "placeholders": {
+      "extension": {
+        "content": "$1"
+      }
+    }
   }
 }

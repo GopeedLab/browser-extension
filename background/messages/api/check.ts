@@ -1,3 +1,4 @@
+import type { Server } from "~types"
 import type { PlasmoMessaging } from "@plasmohq/messaging"
 
 export type CheckResult = "success" | "network_error" | "token_error"
